@@ -1,0 +1,15 @@
+# Picks a subject on the timer tab: SUBJECT is the id after "subject-" (fizik, matematik, kimya).
+# Since 0.5.0 "Bugünün planı" sits above the subject card, so on an iPhone the chips can lie under
+# the tab bar, which Maestro still counts as visible (it only checks the screen edges): centre the
+# chip first so the tap lands on it. Called with runFlow + env SUBJECT. Starts and ends on the timer tab.
+appId: com.bnycftc.etut
+---
+- scrollUntilVisible:
+    element:
+      id: "subject-${SUBJECT}"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: "subject-${SUBJECT}"
+    retryTapIfNoChange: true

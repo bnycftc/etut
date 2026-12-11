@@ -17,10 +17,12 @@ tags:
       AGE: "20"
 - runFlow:
     file: subflows/uzakta-sor.yaml
-- tapOn:
-    id: subject-fizik
-- tapOn:
-    id: timer-start
+- runFlow:
+    file: subflows/ders-sec.yaml
+    env:
+      SUBJECT: "fizik"
+- runFlow:
+    file: subflows/sayac-baslat.yaml
 - extendedWaitUntil:
     visible:
       id: timer-clock

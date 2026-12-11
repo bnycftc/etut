@@ -1,0 +1,26 @@
+# Starts a session with Başla on the timer tab and waits for the running card.
+# Since 0.5.0 "Bugünün planı" sits above the subject card and pushes Başla under the tab bar on an
+# iPhone. Maestro still counts it as visible there, so a bare tap hit the tab bar and no session
+# started (every nightly since 9 Nov 2026: timer-subject / timer-clock never appeared). Centre it
+# first. After the tap the plan card and the subject card make way for the running card and the
+# screen can stay scrolled down: scroll back up to the card's subject line.
+appId: com.bnycftc.etut
+---
+- scrollUntilVisible:
+    element:
+      id: timer-start
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: timer-start
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: timer-card
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: timer-subject
+    direction: UP
+    timeout: 20000

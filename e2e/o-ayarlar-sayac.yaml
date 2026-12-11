@@ -59,11 +59,12 @@ tags:
     visible:
       id: subject-matematik
     timeout: 10000
-- tapOn:
-    id: subject-matematik
-- tapOn:
-    id: timer-start
-    retryTapIfNoChange: true
+- runFlow:
+    file: subflows/ders-sec.yaml
+    env:
+      SUBJECT: "matematik"
+- runFlow:
+    file: subflows/sayac-baslat.yaml
 - extendedWaitUntil:
     visible:
       id: timer-clock

@@ -10,8 +10,8 @@ tags:
     env:
       AGE: "20"
 # One short session, so the backup has a record.
-- tapOn:
-    id: timer-start
+- runFlow:
+    file: subflows/sayac-baslat.yaml
 - extendedWaitUntil:
     visible:
       id: timer-clock
