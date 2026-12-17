@@ -10,7 +10,9 @@ appId: com.bnycftc.etut
     timeout: 60000
 - tapOn:
     id: tips-skip
+# Not timer-start: in example-data mode the plan card pushes Başla below the fold (q-ornek-veri
+# failed here every night since 9 Nov 2026; see e2e/store/screenshots.yaml, ab588bb).
 - extendedWaitUntil:
     visible:
-      id: timer-start
+      id: timer-screen
     timeout: 15000
