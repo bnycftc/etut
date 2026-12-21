@@ -22,7 +22,7 @@ npm ci
 |---|---|
 | `npx tsc --noEmit` | Tip denetimi |
 | `npx jest` | `src/` altındaki tüm Jest testleri: alan (domain) kuralları, ekran duman testleri (`src/__tests__`), durum, depolama, lisans listesi. İki proje: `unit` (hepsi) ve `react-compiler` (app-smoke ve app-real-storage React Compiler'la bir daha); tek proje için `--selectProjects unit` |
-| `npm run lint` | ESLint, yalnız eslint-plugin-react-hooks (hook kuralları + React Compiler denetimleri), hepsi uyarı |
+| `npm run lint` | ESLint, yalnız eslint-plugin-react-hooks (hook kuralları + React Compiler denetimleri); `rules-of-hooks` hata, diğerleri uyarı |
 | `npx expo-doctor` | Bağımlılık ve yapılandırma denetimi |
 | `npx expo export --platform ios` | iOS JS paketini `dist/` altına üretir (yerel derleme olmadan doğrulama) |
 | `npm run web` | Web önizlemesi, sabit port 8081 (`http://localhost:8081`; `npx expo start --web` de çalışır) |
@@ -100,7 +100,7 @@ infra/                  Üretim sunucusu runbook'u ve betikleri (İlkbyte VPS, y
 index.ts / index.web.ts Giriş noktası (web: SQLite worker'ını ısıtıp expo-router'ı başlatır)
 scripts/test-web.mjs    Web duman testi (npm run test:web)
 scripts/jest-react-compiler.js Jest'in react-compiler projesinin dönüştürücüsü (uygulama kodu React Compiler'la)
-eslint.config.js        Yalnız eslint-plugin-react-hooks, hepsi uyarı (npm run lint)
+eslint.config.js        Yalnız eslint-plugin-react-hooks; rules-of-hooks hata, diğerleri uyarı (npm run lint)
 scripts/gen-icons.mjs   Simge (iOS açık/koyu/renklendirilmiş görünümler) ve açılış ekranı (SVG -> PNG, simgeler alfa kanalsız)
 scripts/store-compose.mjs Çerçeveli App Store görüntüleri (resvg, store/fonts Inter OFL, store/app-store/tr/screenshots.json)
 scripts/gen-licenses.mjs Lisans listesi üretici; scripts/native-licenses/ yerel kütüphane metinleri, scripts/package-licenses/ LICENSE dosyasız yayımlanan npm paketlerinin depo metni (upstream, birebir; eksik metin betiği hatayla bitirir)
@@ -245,8 +245,8 @@ Hepsi cihazda kalır: push yok, sunucu yok, token yok (hukuk/03 K-16). Gösteril
 
 ### `ci.yml` (her push ve PR)
 ubuntu-latest, iki iş:
-- `check`: `npm ci` → `npx tsc --noEmit` → `npm run lint` (yalnız react-hooks kuralları, uyarı;
-  işi hiç düşürmez) → `npx jest --ci` (iki proje: `unit` ve React Compiler açık `react-compiler`,
+- `check`: `npm ci` → `npx tsc --noEmit` → `npm run lint` (yalnız react-hooks kuralları;
+  `rules-of-hooks` ihlali işi düşürür, diğerleri uyarı) → `npx jest --ci` (iki proje: `unit` ve React Compiler açık `react-compiler`,
   `scripts/jest-react-compiler.js`) → `npx expo-doctor` →
   `npx expo export --platform ios --source-maps` (cihazın çalıştırdığı paket: React Compiler bütün
   ekranlara, `'widget'` düzenlerine expo-widgets dönüşümü burada uygulanır; Jest ikisini kısmen görür) →

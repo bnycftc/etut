@@ -17,9 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -31,9 +31,8 @@ jobs:
         run: npx tsc --noEmit
 
       # eslint.config.js: eslint-plugin-react-hooks only (rules of hooks and the React Compiler's
-      # checks), every rule a warning. Reported in the log, never fails the job.
-      - name: Lint (react-hooks, warnings only)
-        continue-on-error: true
+      # checks). A broken rule of hooks fails the job; the other rules are warnings in the log.
+      - name: Lint (react-hooks)
         run: npm run lint
 
       # Two Jest projects (package.json): "unit" runs the tests with jest-expo's transform,
@@ -71,9 +70,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -89,7 +88,7 @@ jobs:
 
       - name: Upload screenshots and dev server log
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-web-${{ github.run_number }}-${{ github.run_attempt }}
           path: test-results/web

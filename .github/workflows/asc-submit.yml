@@ -23,16 +23,57 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   submit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The build number is testflight.yml's run_number.run_attempt, so GitHub knows where the build
+      # came from. Only a successful "TestFlight release" run (its run-name) of main, release/<version>
+      # or v<version> passes; an internal-only build, or one older than that run-name, stops here,
+      # before any Apple call, dry run included.
+      - name: Build comes from a release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$BUILD" =~ ^[0-9]+\.[0-9]+$ ]] || fail "build must be <run number>.<attempt> of a testflight.yml run (e.g. 17.1)"
+          export RUN_NUMBER="${BUILD%.*}"
+          attempt="${BUILD#*.}"
+          api="repos/$GITHUB_REPOSITORY/actions"
+          id="$(gh api --paginate "$api/workflows/testflight.yml/runs?per_page=100" \
+            --jq '.workflow_runs[] | select((.run_number | tostring) == env.RUN_NUMBER) | .id')" \
+            || fail "could not list the testflight.yml runs"
+          [[ "$id" =~ ^[0-9]+$ ]] || fail "no testflight.yml run has number $RUN_NUMBER"
+          info="$(gh api "$api/runs/$id/attempts/$attempt" \
+            --jq '[(.conclusion // "none"), (.head_branch // "-"), .display_title] | @tsv')" \
+            || fail "run $RUN_NUMBER has no attempt $attempt"
+          IFS=$'\t' read -r conclusion branch title <<< "$info"
+          echo "build $BUILD: run $id, attempt $attempt, $conclusion, $branch, $title"
+          [ "$title" = "TestFlight release" ] || fail "build $BUILD is not from a release run ($title)"
+          case "$branch" in
+            main|"release/$VERSION"|"v$VERSION") ;;
+            *) fail "build $BUILD is from $branch, not main, release/$VERSION or v$VERSION" ;;
+          esac
+          [ "$conclusion" = "success" ] || fail "attempt $attempt of run $RUN_NUMBER did not succeed ($conclusion)"
+
       # Review notes come from the release branch of the version being submitted.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: release/${{ inputs.version }}
+          persist-credentials: false
+      # That branch may be older than ci/asc-requirements.txt: take it from this workflow's own commit,
+      # after the checkout above, which empties the workspace.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow
+          sparse-checkout: ci
+          persist-credentials: false
       - name: Check and submit
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -47,7 +88,7 @@ jobs:
           DC_CONTACT: ${{ secrets.DATA_CONTROLLER_CONTACT }}
           REVIEW_PHONE: ${{ secrets.REVIEW_PHONE }}
         run: |
-          pip install --quiet pyjwt cryptography requests
+          python3 -m pip install --quiet --require-hashes --only-binary=:all: -r .workflow/ci/asc-requirements.txt
           python3 - <<'PY'
           import base64, os, sys, time, jwt, requests
 
