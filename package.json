@@ -35,7 +35,7 @@
     "react-native-worklets": "0.10.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.6.3",
     "@electric-sql/pglite-pgtap": "^0.0.9",
     "@resvg/resvg-js": "^2.6.2",
     "@testing-library/react-native": "^13.3.3",
