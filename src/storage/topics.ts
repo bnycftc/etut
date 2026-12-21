@@ -10,13 +10,20 @@ export function loadTopicMark(topicId: string): TimedTopicStatus | null {
   return row !== null && isTopicStatus(row.status) ? { status: row.status, updatedAt: row.updated_at } : null;
 }
 
-export function loadTopicStatuses(): Record<string, TopicStatus> {
-  const rows = getDb().getAllSync<{ topic_id: string; status: string }>(
-    'SELECT topic_id, status FROM topic_progress',
+/** All valid marks, with their stored timestamps. */
+export function loadTopicMarks(): Record<string, TimedTopicStatus> {
+  const rows = getDb().getAllSync<{ topic_id: string; status: string; updated_at: number }>(
+    'SELECT topic_id, status, updated_at FROM topic_progress',
   );
-  const out: Record<string, TopicStatus> = {};
-  for (const r of rows) if (isTopicStatus(r.status)) out[r.topic_id] = r.status;
+  const out: Record<string, TimedTopicStatus> = {};
+  for (const r of rows) {
+    if (isTopicStatus(r.status)) out[r.topic_id] = { status: r.status, updatedAt: r.updated_at };
+  }
   return out;
+}
+
+export function loadTopicStatuses(marks = loadTopicMarks()): Record<string, TopicStatus> {
+  return Object.fromEntries(Object.entries(marks).map(([id, mark]) => [id, mark.status]));
 }
 
 /** `null` clears the mark. */

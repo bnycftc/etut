@@ -1,6 +1,6 @@
 /**
  * Weekly study plan ("haftalık çalışma planı"): turns the student's exam, weekly availability,
- * topic marks, most-missed topics and subject targets into blocks of 25–60 minutes.
+ * topic marks, most-missed topics and subject targets into blocks of up to 60 minutes.
  *
  * Everything here is a pure function of its arguments: no clock, no storage, no randomness, so the
  * same input always gives the same week. User-facing texts are left to the UI.
@@ -26,7 +26,7 @@ export type PlanBlock = {
   subjectId: string;
   /** `null` = subject-only block (no curriculum, exam passed, or DIGER). */
   topicId: string | null;
-  /** 25..60 inclusive. */
+  /** 25..60 inclusive, or 1..24 for a short day. */
   minutes: number;
   reason: 'review' | 'missed' | 'next' | 'target' | 'exam-day' | 'balance';
 };
@@ -57,7 +57,7 @@ export type BuildWeekPlanInput = {
   studiedThisWeekBySubject: Record<string, number>;
 };
 
-/** Blocks never get shorter than this. */
+/** Minimum for an exam-day block and for blocks on days with at least this much time. */
 const MIN_BLOCK_MIN = 25;
 /** …nor longer than this. */
 const MAX_BLOCK_MIN = 60;
@@ -103,12 +103,11 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
- * Split a day's minutes into as few 25–60 minute blocks as possible, as evenly as possible, so a
- * day always adds up to its availability exactly (70 → 35 + 35, 130 → 44 + 43 + 43). Returns an
- * empty list below the minimum block length.
+ * Split a day's minutes into as few 25–60 minute blocks as possible, as evenly as possible
+ * (70 → 35 + 35, 130 → 44 + 43 + 43). A shorter day has one block; a rest day has none.
  */
 function splitDay(totalMinutes: number): number[] {
-  if (totalMinutes < MIN_BLOCK_MIN) return [];
+  if (totalMinutes <= 0) return [];
   const count = Math.ceil(totalMinutes / MAX_BLOCK_MIN);
   const base = Math.floor(totalMinutes / count);
   const remainder = totalMinutes - base * count;
@@ -274,7 +273,6 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
 
   for (const day of WEEKDAYS) {
     let dayMinutes = Math.max(0, Math.floor(availability[day] ?? 0));
-    if (dayMinutes < MIN_BLOCK_MIN) continue;
 
     if (day === 5 && hasExamDayBlock) {
       let examMinutes = Math.min(MAX_BLOCK_MIN, dayMinutes);
@@ -317,23 +315,63 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
   };
 }
 
+/** Study milliseconds by subject and topic; `null` is time studied without a topic. */
+export type StudiedToday = ReadonlyMap<string, ReadonlyMap<string | null, number>>;
+
 /**
- * The blocks of `today`'s weekday with a `done` flag: a block counts as done when the subject's
- * minutes on that day, up to and including it, fit in what was already studied today.
+ * Mark today's blocks done using their own topic time first. Only subject-only blocks can use
+ * surplus topic time; any block can use the remaining untagged time in plan order.
  */
 export function todayBlocks(
   plan: WeekPlan,
   today: string,
-  studiedTodayBySubject: Record<string, number>,
+  studiedToday: StudiedToday,
 ): Array<PlanBlock & { done: boolean }> {
   const day = weekdayOf(today);
-  const cumulative = new Map<string, number>();
-  const out: Array<PlanBlock & { done: boolean }> = [];
-  for (const block of plan.blocks) {
-    if (block.day !== day) continue;
-    const used = (cumulative.get(block.subjectId) ?? 0) + block.minutes;
-    cumulative.set(block.subjectId, used);
-    out.push({ ...block, done: used <= (studiedTodayBySubject[block.subjectId] ?? 0) });
-  }
-  return out;
+  const blocks = plan.blocks.filter((block) => block.day === day);
+  const remaining = new Map(
+    Array.from(studiedToday, ([subjectId, byTopic]) => [subjectId, new Map(byTopic)] as const),
+  );
+
+  // Reserve matching time even when a subject-only block comes before its topic's block.
+  const deficits = blocks.map((block) => {
+    const ms = block.minutes * 60_000;
+    const byTopic = remaining.get(block.subjectId);
+    if (block.topicId === null || byTopic === undefined) return ms;
+    const available = byTopic.get(block.topicId) ?? 0;
+    const used = Math.min(ms, available);
+    byTopic.set(block.topicId, available - used);
+    return ms - used;
+  });
+  const pools = new Map(
+    Array.from(remaining, ([subjectId, byTopic]) => {
+      let untagged = 0;
+      let surplus = 0;
+      for (const [topicId, ms] of byTopic) {
+        if (topicId === null) untagged += ms;
+        else surplus += ms;
+      }
+      return [subjectId, { untagged, surplus }] as [string, { untagged: number; surplus: number }];
+    }),
+  );
+
+  return blocks.map((block, i) => {
+    let deficit = deficits[i];
+    const pool = pools.get(block.subjectId);
+    if (pool !== undefined) {
+      if (block.topicId === null) {
+        const used = Math.min(deficit, pool.surplus);
+        pool.surplus -= used;
+        deficit -= used;
+        // Subject-only blocks use their share in order, including a partial block.
+        const untagged = Math.min(deficit, pool.untagged);
+        pool.untagged -= untagged;
+        deficit -= untagged;
+      } else if (deficit <= pool.untagged) {
+        pool.untagged -= deficit;
+        deficit = 0;
+      }
+    }
+    return { ...block, done: deficit === 0 };
+  });
 }
