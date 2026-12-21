@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { renderRouter } from 'expo-router/testing-library';
 import { Alert } from 'react-native';
 
+import { dayStartMs, istanbulDayKey } from '../domain/istanbul-day';
 import type { Profile } from '../domain/profile';
 import type { ActiveSession } from '../domain/timer';
 import { setGroupApiForTests } from '../sync/api';
@@ -231,6 +232,9 @@ const adultYear = new Date().getUTCFullYear() - 30;
 const teenYear = new Date().getUTCFullYear() - 17; // minimum age 16 → 15–17
 
 beforeEach(() => {
+  // Noon in Istanbul (renderRouter keeps this clock): the daily limit starts again at midnight, so
+  // a test that moves time on must not cross it.
+  jest.useFakeTimers({ now: dayStartMs(istanbulDayKey(Date.now())) + 12 * 3_600_000 });
   flags.enabled = true;
   memory.profile = profile(adultYear);
   memory.active = null;
