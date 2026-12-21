@@ -157,6 +157,7 @@ jest.mock('../storage/sessions', () => ({
 }));
 jest.mock('../storage/topics', () => ({
   loadTopicStatuses: () => ({}),
+  loadTopicMarks: () => ({}),
   setTopicStatus: () => {},
 }));
 jest.mock('../storage/mock-exams', () => ({

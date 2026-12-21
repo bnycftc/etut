@@ -184,6 +184,8 @@ jest.mock('../storage/sessions', () => ({
 }));
 jest.mock('../storage/topics', () => ({
   loadTopicStatuses: () => ({ ...memory.statuses }),
+  loadTopicMarks: () =>
+    Object.fromEntries(Object.entries(memory.statuses).map(([id, status]) => [id, { status, updatedAt: 0 }])),
   loadTopicMark: () => null,
   setTopicStatus: (id: string, status: TopicStatus | null) => {
     if (status === null) delete memory.statuses[id];

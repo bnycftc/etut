@@ -6,7 +6,7 @@
  * (same adapter as sessions-storage.test.ts).
  */
 
-import { loadTopicMark, loadTopicStatuses, setTopicStatus } from '../topics';
+import { loadTopicMark, loadTopicMarks, loadTopicStatuses, setTopicStatus } from '../topics';
 
 jest.mock('../db', () => {
   const { DatabaseSync } = require('node:sqlite');
@@ -36,6 +36,7 @@ describe('topic marks', () => {
     setTopicStatus('tyt.fizik.basinc', 'done', 9);
     expect(loadTopicMark('tyt.fizik.basinc')).toEqual({ status: 'done', updatedAt: 9 });
     expect(loadTopicStatuses()).toEqual({ 'tyt.fizik.basinc': 'done' });
+    expect(loadTopicMarks()).toEqual({ 'tyt.fizik.basinc': { status: 'done', updatedAt: 9 } });
     setTopicStatus('tyt.fizik.basinc', null, 11);
     expect(loadTopicMark('tyt.fizik.basinc')).toBeNull();
   });
@@ -43,5 +44,6 @@ describe('topic marks', () => {
   it('an unknown stored status is no mark', () => {
     rawExec(`INSERT INTO topic_progress (topic_id, status, updated_at) VALUES ('tyt.fizik.basinc', 'later', 3);`);
     expect(loadTopicMark('tyt.fizik.basinc')).toBeNull();
+    expect(loadTopicMarks()).toEqual({});
   });
 });

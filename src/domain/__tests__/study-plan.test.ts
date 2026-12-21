@@ -86,6 +86,18 @@ describe('buildWeekPlan', () => {
     expect(saturday.reduce((sum, block) => sum + block.minutes, 0)).toBe(input.availability[5]);
   });
 
+  it.each([1, 15, 24, 25])('keeps a %i-minute day as one block', (minutes) => {
+    const plan = buildWeekPlan(planInput('YKS', 'sayisal', {
+      examDay: addDays(WEEK_START, 30),
+      availability: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: minutes, 6: 0 },
+    }));
+    expect(plan.blocks).toHaveLength(1);
+    expect(plan.blocks[0].day).toBe(5);
+    expect(plan.blocks[0].minutes).toBe(minutes);
+    expect(plan.blocks[0].reason).toBe(minutes === 25 ? 'exam-day' : 'next');
+    expect(plan.totalMinutes).toBe(minutes);
+  });
+
   it('review phase plans a review-marked topic before the next topic', () => {
     const topics = topicsForSubject('YKS', 'sayisal', 'matematik');
     const [reviewed, next] = topics;
@@ -161,16 +173,64 @@ describe('todayBlocks', () => {
     ],
   };
 
+  const study = (minutes: Array<[string | null, number]>) =>
+    new Map([['matematik', new Map(minutes.map(([id, value]) => [id, value * 60_000] as const))]]);
+
+  const withTopics = (...topicIds: Array<string | null>): WeekPlan => ({
+    ...plan,
+    totalMinutes: 30 * topicIds.length,
+    blocks: topicIds.map((topicId) => ({
+      day: 0, subjectId: 'matematik', topicId, minutes: 30, reason: topicId === null ? 'balance' : 'next',
+    })),
+  });
+
+  const done = (topics: Array<string | null>, minutes: Array<[string | null, number]>) =>
+    todayBlocks(withTopics(...topics), WEEK_START, study(minutes)).map((block) => block.done);
+
   it('marks the blocks covered by the time studied today', () => {
     expect(istanbulWeekday(WEEK_START)).toBe(0);
-    expect(todayBlocks(plan, WEEK_START, { matematik: 45 }).map((block) => block.done)).toEqual([
+    expect(todayBlocks(plan, WEEK_START, study([[null, 45]])).map((block) => block.done)).toEqual([
       true,
       false,
     ]);
-    expect(todayBlocks(plan, WEEK_START, { matematik: 70 }).map((block) => block.done)).toEqual([
+    expect(todayBlocks(plan, WEEK_START, study([[null, 70]])).map((block) => block.done)).toEqual([
       true,
       true,
     ]);
+  });
+
+  it('only the matching topic can complete a topic block without untagged time', () => {
+    expect(done(['a', 'b'], [['b', 60]])).toEqual([false, true]);
+  });
+
+  it('uses the untagged time in block order after matching topic time', () => {
+    expect(done(['a', 'b'], [['a', 20], ['b', 25], [null, 10]])).toEqual([true, false]);
+    expect(done(['a', 'b'], [['a', 20], ['b', 25], [null, 15]])).toEqual([true, true]);
+  });
+
+  it('an incomplete topic block leaves untagged time for a later block', () => {
+    expect(done(['a', 'b'], [['a', 19], ['b', 20], [null, 10]])).toEqual([false, true]);
+  });
+
+  it('unplanned topic time and matching topic surplus only fill subject-only blocks', () => {
+    expect(done(['a', 'b', null, null], [['a', 50], ['c', 10]])).toEqual([true, false, true, false]);
+  });
+
+  it('reserves matching time before filling an earlier subject-only block', () => {
+    expect(done([null, 'a'], [['a', 30]])).toEqual([false, true]);
+    expect(done([null, 'a'], [['a', 60]])).toEqual([true, true]);
+  });
+
+  it('spends surplus before untagged time on a subject-only block', () => {
+    expect(done([null, 'a', null], [['b', 30], ['a', 20], [null, 10]])).toEqual([true, true, false]);
+  });
+
+  it('keeps partial minutes until they can be combined for a block', () => {
+    expect(done(['a'], [['a', 29.5], [null, 0.5]])).toEqual([true]);
+  });
+
+  it('never spends the same topic time on two blocks', () => {
+    expect(done(['a', 'a'], [['a', 30]])).toEqual([true, false]);
   });
 
   it('keeps the reason accessible', () => {

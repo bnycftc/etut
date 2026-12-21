@@ -5,7 +5,8 @@
  * it is computed again from the stored data each time.
  */
 
-import { dailyTotals } from '../domain/daily-totals';
+import { topicOfSubject } from '../domain/curriculum';
+import { spanStudyMs } from '../domain/daily-totals';
 import { topMissedTopics } from '../domain/exam-analysis';
 import { resolveExamDate } from '../domain/exam-dates';
 import { addDays, DAY_MS, type DayKey, dayStartMs, istanbulDayKey, istanbulWeekday } from '../domain/istanbul-day';
@@ -17,6 +18,7 @@ import {
   type BuildWeekPlanInput,
   defaultAvailability,
   type PlanBlock,
+  type StudiedToday,
   todayBlocks,
   type Weekday,
   type WeekPlan,
@@ -26,7 +28,7 @@ import { kvStore } from './kv-store';
 import { listAllMarks } from './mock-exams';
 import { sessionsOverlapping } from './sessions';
 import { loadSubjectTargets } from './subject-targets';
-import { loadTopicStatuses } from './topics';
+import { loadTopicMarks, loadTopicStatuses } from './topics';
 
 const KEY = 'etut.studyAvailability.v1';
 
@@ -84,44 +86,47 @@ export function weekStartFor(today: DayKey): DayKey {
 
 type PlanProfile = Pick<Profile, 'examType' | 'yksArea'>;
 
-/** Whole minutes per subject from milliseconds per subject. */
-function toMinutes(bySubject: Record<string, number>): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const [subjectId, ms] of Object.entries(bySubject)) out[subjectId] = Math.floor(ms / 60_000);
-  return out;
-}
-
-/** Whole minutes studied per subject this week, before today and today. */
 export interface StudiedThisWeek {
+  /** Whole minutes per subject before today. */
   beforeToday: Record<string, number>;
-  today: Record<string, number>;
+  /** Today's milliseconds, kept exact until blocks combine topic and untagged time. */
+  today: StudiedToday;
 }
 
 /**
- * Study time per subject this week: before today (what the week's plan takes into account), and
- * today (what marks today's blocks done). Today's study does not change today's plan, so a block
- * the student just studied is ticked off instead of moving to another subject. The only read of
- * the sessions: screens keep it apart, so a topic mark or a setting reads no sessions.
+ * Read sessions once for the week. Each counts whole on its Istanbul start day. Only study before
+ * today shapes the week's subject distribution; today's study ticks off the blocks.
  */
 export function studiedThisWeek(today: DayKey): StudiedThisWeek {
-  const weekStart = weekStartFor(today);
-  const days: DayKey[] = [];
-  for (let day = weekStart; day <= today; day = addDays(day, 1)) days.push(day);
-  const sessions = sessionsOverlapping(dayStartMs(weekStart), dayStartMs(today) + DAY_MS);
+  const weekStartMs = dayStartMs(weekStartFor(today));
+  const todayStartMs = dayStartMs(today);
+  const tomorrowStartMs = todayStartMs + DAY_MS;
   const before: Record<string, number> = {};
-  let todayMs: Record<string, number> = {};
-  for (const total of dailyTotals(sessions, days)) {
-    if (total.day === today) {
-      todayMs = total.bySubject;
-      continue;
+  const todayMs = new Map<string, Map<string | null, number>>();
+  for (const session of sessionsOverlapping(weekStartMs, tomorrowStartMs)) {
+    if (session.startedAt < weekStartMs || session.startedAt >= tomorrowStartMs) continue;
+    const ms = spanStudyMs(session);
+    if (ms <= 0) continue;
+    const { subjectId, topicId = null } = session;
+    if (session.startedAt < todayStartMs) {
+      before[subjectId] = (before[subjectId] ?? 0) + ms;
+    } else {
+      const byTopic = todayMs.get(subjectId) ?? new Map<string | null, number>();
+      byTopic.set(topicId, (byTopic.get(topicId) ?? 0) + ms);
+      todayMs.set(subjectId, byTopic);
     }
-    for (const [subjectId, ms] of Object.entries(total.bySubject)) before[subjectId] = (before[subjectId] ?? 0) + ms;
   }
-  return { beforeToday: toMinutes(before), today: toMinutes(todayMs) };
+  const beforeToday = Object.fromEntries(Object.entries(before).map(([id, ms]) => [id, Math.floor(ms / 60_000)]));
+  return { beforeToday, today: todayMs };
 }
 
 /** Everything the plan engine needs, read from storage. */
-function planInput(profile: PlanProfile, today: DayKey, studiedBefore: Record<string, number>): BuildWeekPlanInput {
+function planInput(
+  profile: PlanProfile,
+  today: DayKey,
+  studiedBefore: Record<string, number>,
+  topicMarks = loadTopicMarks(),
+): BuildWeekPlanInput {
   const examDate = resolveExamDate(profile.examType, loadCustomExamDate(profile.examType), today);
   const missedTopics = topMissedTopics(listAllMarks(), MISSED_LIMIT).map((m) => ({
     topicId: m.topicId,
@@ -133,7 +138,7 @@ function planInput(profile: PlanProfile, today: DayKey, studiedBefore: Record<st
     examDay: examDate?.day ?? null,
     weekStart: weekStartFor(today),
     availability: availabilityOrDefault(),
-    topicMarks: loadTopicStatuses(),
+    topicMarks: loadTopicStatuses(topicMarks),
     missedTopics,
     subjectTargets: loadSubjectTargets(),
     studiedThisWeekBySubject: studiedBefore,
@@ -158,14 +163,48 @@ export interface TodaysPlan {
   done: number;
 }
 
-/** Today's blocks of this week's plan, ticked off by today's study per subject. */
+/** Today's blocks of this week's plan, ticked off by today's study. */
 export function todaysPlan(
   profile: PlanProfile,
   now: number,
   studied: StudiedThisWeek = studiedThisWeek(istanbulDayKey(now)),
 ): TodaysPlan {
   const today = istanbulDayKey(now);
-  const plan = buildWeekPlan(planInput(profile, today, studied.beforeToday));
+  const marks = loadTopicMarks();
+  const plan = buildWeekPlan(planInput(profile, today, studied.beforeToday, marks));
+  const day = istanbulWeekday(today);
+  const bySubject = new Map<string, PlanBlock[]>();
+  for (const block of plan.blocks) {
+    if (block.day !== day || block.topicId === null || block.reason === 'exam-day') continue;
+    const subjectBlocks = bySubject.get(block.subjectId) ?? [];
+    subjectBlocks.push(block);
+    bySubject.set(block.subjectId, subjectBlocks);
+  }
+
+  // A finish-card mark can drop a topic from the rebuilt plan even though it was studied today.
+  for (const [subjectId, subjectBlocks] of bySubject) {
+    const planned = new Set(subjectBlocks.map((block) => block.topicId));
+    const recentlyMarked: { topicId: string; updatedAt: number }[] = [];
+    for (const [topicId, ms] of studied.today.get(subjectId) ?? []) {
+      if (topicId === null || ms <= 0 || planned.has(topicId)) continue;
+      const mark = marks[topicId];
+      if (mark === undefined || istanbulDayKey(mark.updatedAt) !== today) continue;
+      if (topicOfSubject(profile.examType, profile.yksArea, subjectId, topicId) !== null) {
+        recentlyMarked.push({ topicId, updatedAt: mark.updatedAt });
+      }
+    }
+    if (recentlyMarked.length === 0) continue;
+    recentlyMarked.sort((a, b) => a.updatedAt - b.updatedAt || a.topicId.localeCompare(b.topicId));
+    const topics = [
+      ...recentlyMarked.map(({ topicId }) => ({ topicId, reason: 'next' as const })),
+      ...subjectBlocks.map(({ topicId, reason }) => ({ topicId, reason })),
+    ];
+    for (const [i, block] of subjectBlocks.entries()) {
+      block.topicId = topics[i].topicId;
+      block.reason = topics[i].reason;
+    }
+  }
+
   const blocks = todayBlocks(plan, today, studied.today);
   return { blocks, done: blocks.filter((b) => b.done).length };
 }

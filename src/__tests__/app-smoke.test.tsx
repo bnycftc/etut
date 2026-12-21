@@ -423,6 +423,10 @@ jest.mock('../storage/sessions', () => ({
 
 jest.mock('../storage/topics', () => ({
   loadTopicStatuses: () => memory.topicStatuses,
+  loadTopicMarks: () =>
+    Object.fromEntries(
+      Object.entries(memory.topicStatuses).map(([id, status]) => [id, { status, updatedAt: memory.topicTimes[id] ?? 0 }]),
+    ),
   loadTopicMark: (id: string) => {
     const status = memory.topicStatuses[id];
     return status === undefined ? null : { status, updatedAt: memory.topicTimes[id] ?? 0 };
