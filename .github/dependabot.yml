@@ -1,8 +1,8 @@
 version: 2
 updates:
-  # Expo and React Native move together, one SDK at a time: patch and minor updates come in one PR.
-  # Major versions (an SDK upgrade included) are taken by hand, and so are minor versions of React and
-  # React Native: the Expo SDK fixes those.
+  # Expo packages move together, one SDK at a time: patch and minor updates come in one PR.
+  # The Expo SDK fixes the exact versions of React, React Native and the react-native-* libraries, so
+  # they are taken by hand with `npx expo install --fix`; so are major versions (an SDK upgrade included).
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -12,26 +12,22 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
       - dependency-name: react
-        update-types: ["version-update:semver-minor"]
       - dependency-name: react-dom
-        update-types: ["version-update:semver-minor"]
       - dependency-name: react-test-renderer
-        update-types: ["version-update:semver-minor"]
       - dependency-name: react-native
-        update-types: ["version-update:semver-minor"]
+      - dependency-name: "react-native-*"
     groups:
-      expo-react-native:
+      expo:
         patterns:
           - expo
           - expo-*
           - jest-expo
           - "@expo/*"
-          - react
-          - react-dom
-          - react-test-renderer
-          - react-native
-          - react-native-*
         update-types: [minor, patch]
+      # pglite-pgtap accepts one exact pglite version.
+      pglite:
+        patterns:
+          - "@electric-sql/*"
 
   # Actions are pinned to commit SHAs; the version comment is updated with them.
   - package-ecosystem: github-actions
