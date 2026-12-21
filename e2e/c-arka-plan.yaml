@@ -12,10 +12,12 @@ tags:
       AGE: "20"
 - runFlow:
     file: subflows/uzakta-sor.yaml
-- tapOn:
-    id: subject-matematik
-- tapOn:
-    id: timer-start
+- runFlow:
+    file: subflows/ders-sec.yaml
+    env:
+      SUBJECT: "matematik"
+- runFlow:
+    file: subflows/sayac-baslat.yaml
 - extendedWaitUntil:
     visible:
       id: timer-clock

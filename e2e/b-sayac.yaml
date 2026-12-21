@@ -12,11 +12,13 @@ tags:
 - assertVisible:
     id: today-total
     text: "0 dk"
-- tapOn:
-    id: subject-fizik
+- runFlow:
+    file: subflows/ders-sec.yaml
+    env:
+      SUBJECT: "fizik"
 - takeScreenshot: b-sayac-01-ders-secildi
-- tapOn:
-    id: timer-start
+- runFlow:
+    file: subflows/sayac-baslat.yaml
 - assertVisible:
     id: timer-subject
     text: "Fizik"

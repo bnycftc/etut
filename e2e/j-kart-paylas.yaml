@@ -47,10 +47,12 @@ tags:
     visible:
       id: timer-start
     timeout: 30000
-- tapOn:
-    id: subject-fizik
-- tapOn:
-    id: timer-start
+- runFlow:
+    file: subflows/ders-sec.yaml
+    env:
+      SUBJECT: "fizik"
+- runFlow:
+    file: subflows/sayac-baslat.yaml
 - extendedWaitUntil:
     visible:
       id: timer-clock
