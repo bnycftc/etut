@@ -20,21 +20,26 @@ const TODAY = '2026-10-04';
 
 describe('exam countdown', () => {
   it('says what the shown date is: set by the student, an estimate, an official date or none', () => {
-    expect(examDateKind(resolveExamDate('YKS', null, TODAY))).toBe('estimated');
+    expect(examDateKind(resolveExamDate('YKS', null, TODAY))).toBe('official');
+    expect(examDateKind(resolveExamDate('LGS', null, TODAY))).toBe('official');
+    expect(examDateKind(resolveExamDate('YKS', null, '2027-06-21'))).toBe('estimated');
     expect(examDateKind(resolveExamDate('KPSS', null, TODAY))).toBe('estimated');
     expect(examDateKind(resolveExamDate('YKS', '2027-06-26', TODAY))).toBe('custom');
     expect(examDateKind(resolveExamDate('DIGER', null, TODAY))).toBe('none');
     expect(examDateKind(resolveExamDate('DIGER', '2027-07-01', TODAY))).toBe('custom');
-    expect(examDateKind({ day: '2027-06-19', estimated: false, custom: false })).toBe('official');
   });
 
-  it('built-in dates: one estimate per exam year up to 2029, in order, on the right weekday', () => {
+  it('built-in dates: 2027 official (KPSS none), later years estimates up to 2029, in order, on the right weekday', () => {
     expect(EXAM_DATES.YKS).toEqual([
-      { day: '2027-06-19', estimated: true, days: 2 },
+      { day: '2027-06-19', estimated: false, days: 2 },
       { day: '2028-06-17', estimated: true, days: 2 },
       { day: '2029-06-16', estimated: true, days: 2 },
     ]);
-    expect(EXAM_DATES.LGS.map((d) => d.day)).toEqual(['2027-06-13', '2028-06-11', '2029-06-10']);
+    expect(EXAM_DATES.LGS).toEqual([
+      { day: '2027-06-13', estimated: false },
+      { day: '2028-06-11', estimated: true },
+      { day: '2029-06-10', estimated: true },
+    ]);
     // KPSS B group only in even years: 2028, then 2030 (so 2029 counts down to it).
     expect(EXAM_DATES.KPSS.map((d) => d.day)).toEqual(['2028-09-03', '2030-09-01']);
     expect(EXAM_DATES.DIGER).toEqual([]);
@@ -43,11 +48,11 @@ describe('exam countdown', () => {
     // LGS the Sunday before TYT, every year.
     EXAM_DATES.LGS.forEach((d, i) => expect(daysUntil(EXAM_DATES.YKS[i].day, d.day)).toBe(6));
     for (const t of ['YKS', 'LGS', 'KPSS'] as const) {
-      expect(EXAM_DATES[t].every((d) => d.estimated)).toBe(true);
-      expect(OFFICIAL_EXAM_DAYS[t]).toEqual([]);
       expect([...ESTIMATED_EXAM_DAYS[t]].sort()).toEqual(ESTIMATED_EXAM_DAYS[t]);
     }
-    expect(EXAM_DATES.LGS[0].days).toBeUndefined();
+    // The 2027 KPSS is the A group's: not a default date.
+    expect(OFFICIAL_EXAM_DAYS).toEqual({ YKS: ['2027-06-19'], LGS: ['2027-06-13'], KPSS: [], DIGER: [] });
+    expect(EXAM_DATES.KPSS.every((d) => d.estimated)).toBe(true);
   });
 
   it('an official day replaces the estimate of its year only, and is shown as official', () => {
@@ -113,8 +118,8 @@ describe('exam countdown', () => {
     expect(examDaysLeft(resolveExamDate('YKS', '2027-06-26', TODAY)!, '2027-06-27')).toBe(0);
   });
 
-  it('a date set by the student overrides the estimate', () => {
-    expect(resolveExamDate('YKS', null, TODAY)).toEqual({ day: '2027-06-19', estimated: true, custom: false, days: 2 });
+  it('a date set by the student overrides the built-in one', () => {
+    expect(resolveExamDate('YKS', null, TODAY)).toEqual({ day: '2027-06-19', estimated: false, custom: false, days: 2 });
     expect(resolveExamDate('YKS', '2027-06-26', TODAY)).toEqual({
       day: '2027-06-26',
       estimated: false,

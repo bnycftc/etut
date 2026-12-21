@@ -89,6 +89,8 @@ export default function SettingsScreen() {
     useAppState();
   // "Örnek verilerle gez" was refused: the student's own timer runs.
   const [demoRefused, setDemoRefused] = useState(false);
+  // The example data could not be written (storage error); the student's own data is open again.
+  const [demoFailed, setDemoFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -474,17 +476,27 @@ export default function SettingsScreen() {
               testID="settings-demo-enter"
               kind="secondary"
               title={tr.demo.enter}
-              onPress={() =>
-                void enterDemo().then((result) => {
-                  setDemoRefused(result === 'timer_running');
-                  if (result === 'ok') router.navigate('/');
-                })
-              }
+              onPress={() => {
+                setDemoRefused(false);
+                setDemoFailed(false);
+                void enterDemo().then(
+                  (result) => {
+                    setDemoRefused(result === 'timer_running');
+                    if (result === 'ok') router.navigate('/');
+                  },
+                  () => setDemoFailed(true),
+                );
+              }}
             />
           )}
           {demoRefused && !demo ? (
             <Label testID="settings-demo-timer-running" variant="small" live style={{ color: c.danger }}>
               {tr.demo.timerRunning}
+            </Label>
+          ) : null}
+          {demoFailed && !demo ? (
+            <Label testID="settings-demo-failed" variant="small" live style={{ color: c.danger }}>
+              {tr.demo.failed}
             </Label>
           ) : null}
         </Card>

@@ -12,7 +12,7 @@ import type { Profile } from '../domain/profile';
 import { writeBackupData } from './backup';
 import { closeDb, DEMO_DB_FILE, deleteDatabaseFile, REAL_DB_FILE, selectDatabaseFile } from './db';
 import { loadActiveSession } from './kv';
-import { closeDemoKvStore, DEMO_KV_FILE, isDemo, setDemoFlag } from './kv-store';
+import { closeDemoKvStore, DEMO_KV_FILE, dropDemoFlag, isDemo, setDemoFlag } from './kv-store';
 
 export { isDemo } from './kv-store';
 
@@ -31,18 +31,25 @@ function deleteDemoFiles(): void {
 /**
  * Switches to example data built for `profile` (its exam and area) at `now`. Refused while the
  * student's own timer runs (that session would be hidden behind the demo). In demo mode already,
- * the example data is built again from scratch.
+ * the example data is built again from scratch. When any step fails it throws, with the student's
+ * own files open again.
  */
 export function enterDemo(profile: Profile, now: number): EnterDemoResult {
   if (!isDemo() && loadActiveSession() !== null) return 'timer_running';
-  // Fresh files: nothing left over from an earlier demo.
-  selectDatabaseFile(DEMO_DB_FILE);
-  deleteDemoFiles();
-  setDemoFlag(true);
   try {
+    // Fresh files: nothing left over from an earlier demo.
+    selectDatabaseFile(DEMO_DB_FILE);
+    deleteDemoFiles();
+    setDemoFlag(true);
     writeBackupData(buildDemoData(profile, now));
   } catch (error) {
-    exitDemo();
+    try {
+      exitDemo();
+    } catch {
+      // The clean-up failed too (e.g. a full disk): the app must still not stay on the demo files.
+      dropDemoFlag();
+      selectDatabaseFile(REAL_DB_FILE);
+    }
     throw error;
   }
   return 'ok';

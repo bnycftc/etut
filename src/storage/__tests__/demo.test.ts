@@ -17,6 +17,8 @@ interface MockDisk {
   sql: Map<string, unknown>;
   kv: Map<string, Map<string, string>>;
   open: Map<string, number>;
+  /** Storage calls that throw, e.g. `set etut.demoMode.v1`, `close etut.db`. */
+  fail?: Set<string>;
 }
 
 // The "disk" outlives the module registry, so a fresh set of modules (a restart) sees it.
@@ -38,15 +40,19 @@ jest.mock('expo-sqlite/kv-store', () => {
       return this.rows().get(key) ?? null;
     }
     setItemSync(key: string, value: string) {
+      if (disk.fail?.has(`set ${key}`)) throw new Error(`set ${key} failed`);
       this.rows().set(key, value);
     }
     removeItemSync(key: string) {
+      if (disk.fail?.has(`remove ${key}`)) throw new Error(`remove ${key} failed`);
       this.rows().delete(key);
     }
     clearSync() {
       this.rows().clear();
     }
-    closeSync() {}
+    closeSync() {
+      if (disk.fail?.has(`close ${this.name}`)) throw new Error(`close ${this.name} failed`);
+    }
   }
   return { __esModule: true, default: new SQLiteStorage(), SQLiteStorage };
 });
@@ -70,6 +76,7 @@ jest.mock('expo-sqlite', () => {
         runSync: (sql: string, ...p: unknown[]) => db.prepare(sql).run(...args(p)),
         execSync: (sql: string) => db.exec(sql),
         withTransactionSync: (fn: () => void) => {
+          if (disk.fail?.has(`write ${name}`)) throw new Error(`write ${name} failed`);
           db.exec('BEGIN');
           try {
             fn();
@@ -86,6 +93,7 @@ jest.mock('expo-sqlite', () => {
         closeSync: () => {
           if (!closed) disk.open.set(name, (disk.open.get(name) ?? 1) - 1);
           closed = true;
+          if (disk.fail?.has(`close ${name}`)) throw new Error(`close ${name} failed`);
         },
       };
     },
@@ -164,6 +172,7 @@ beforeEach(() => {
   d.sql.clear();
   d.kv.clear();
   d.open.clear();
+  d.fail = new Set();
   m = load();
   // The student's own data.
   m.kv.storeProfile(PROFILE);
@@ -253,6 +262,36 @@ it('refuses to start while the real timer runs', () => {
   expect(m.demo.isDemo()).toBe(false);
   expect(m.kv.loadActiveSession()).toEqual(running);
   expect(disk().sql.has('etut-demo.db')).toBe(false);
+});
+
+describe('a failed switch to demo mode', () => {
+  const FLAG = 'etut.demoMode.v1';
+  it.each([
+    ['closing the real database', ['close etut.db']],
+    ['storing the flag', [`set ${FLAG}`]],
+    ['storing the flag, and removing it again', [`set ${FLAG}`, `remove ${FLAG}`]],
+    ['writing the example data', ['write etut-demo.db']],
+    ['writing the example data, and removing the flag again', ['write etut-demo.db', `remove ${FLAG}`]],
+  ])('%s: it throws and the student’s own files are open again, unchanged', (_, failing) => {
+    failing.forEach((f) => disk().fail!.add(f));
+    expect(() => m.demo.enterDemo(PROFILE, NOW)).toThrow(`${failing[0]} failed`);
+    disk().fail!.clear();
+
+    expect(m.demo.isDemo()).toBe(false);
+    expect(m.db.databaseFile()).toBe('etut.db');
+    expect(m.sessions.allSessions()).toEqual([REAL_SESSION]);
+    expect(m.kv.loadDailyGoal()).toBe(60);
+    expect(realRows()).toEqual(realRowsBefore);
+    // What the student records next goes into their own database.
+    m.sessions.saveSession({ ...REAL_SESSION, id: 'real-2' }, NOW);
+    expect(m.sessions.allSessions()).toHaveLength(2);
+    expect(realRows()).not.toEqual(realRowsBefore);
+    // A retry works.
+    expect(m.demo.enterDemo(PROFILE, NOW)).toBe('ok');
+    m.demo.exitDemo();
+    expect(m.sessions.allSessions()).toHaveLength(2);
+    expect([...disk().kv.get('ExpoSQLiteStorage')!.entries()]).toEqual(realKvBefore);
+  });
 });
 
 it('reopens the demo files after a restart, and the real ones after leaving', () => {

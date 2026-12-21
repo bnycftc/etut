@@ -29,6 +29,19 @@ export function setDemoFlag(on: boolean): void {
   demoFlag = on;
 }
 
+/**
+ * Demo mode is off for this run even when the default store cannot be written (rollback of a failed
+ * switch, `storage/demo.ts`); removing the stored flag is best effort.
+ */
+export function dropDemoFlag(): void {
+  demoFlag = false;
+  try {
+    Storage.removeItemSync(DEMO_FLAG_KEY);
+  } catch {
+    // Still stored: the next start opens (empty) demo files, "Çık" leaves them.
+  }
+}
+
 /** The demo store, opened on first use. */
 export function demoKvStore(): SQLiteStorage {
   if (demoStorage === null) demoStorage = new SQLiteStorage(DEMO_KV_FILE);
