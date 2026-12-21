@@ -62,13 +62,13 @@ jobs:
           [ "$conclusion" = "success" ] || fail "attempt $attempt of run $RUN_NUMBER did not succeed ($conclusion)"
 
       # Review notes come from the release branch of the version being submitted.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: release/${{ inputs.version }}
           persist-credentials: false
       # That branch may be older than ci/asc-requirements.txt: take it from this workflow's own commit,
       # after the checkout above, which empties the workspace.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: .workflow
