@@ -101,16 +101,17 @@ function writeSettings(s: BackupSettings): void {
 
 /**
  * Replaces every session, exam (with scores and analysis marks) and topic mark with `data`, in
- * one transaction, with the settings as its last step. Total nets are recomputed from scores.
+ * one transaction, after the settings. Total nets are recomputed from scores.
  *
  * All or nothing on an error: the rows roll back, the previous settings are written again and the
  * error is thrown. The settings are in another database file (kv-store), so this is not atomic if
  * the app is killed in between: settings may then be new, in part or in full, next to the old rows.
+ * They are not written inside the transaction: SQLite on web cannot hold both files' journals open.
  */
 export function writeBackupData(data: BackupData): void {
   const db = getDb();
   const previousSettings = readSettings();
-  const writeAll = () => {
+  const writeRows = () => {
     db.execSync(
       'DELETE FROM mock_exam_marks; DELETE FROM mock_exam_scores; DELETE FROM mock_exams; ' +
         'DELETE FROM sessions; DELETE FROM topic_progress;',
@@ -176,10 +177,10 @@ export function writeBackupData(data: BackupData): void {
       insertMark.finalizeSync();
       insertTopic.finalizeSync();
     }
-    writeSettings(data.settings);
   };
   try {
-    db.withTransactionSync(writeAll);
+    writeSettings(data.settings);
+    db.withTransactionSync(writeRows);
   } catch (error) {
     try {
       writeSettings(previousSettings);
