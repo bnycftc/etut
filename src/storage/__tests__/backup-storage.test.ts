@@ -310,3 +310,69 @@ describe('backup storage, study plan availability (version 3, real SQL)', () => 
     expect('availability' in readBackupData().settings).toBe(false);
   });
 });
+
+describe('backup storage, a restore that fails midway (real SQL)', () => {
+  const OLD: BackupData = {
+    ...DATA,
+    settings: {
+      ...DATA.settings,
+      dailyGoalHistory: [{ from: '2026-09-01', minutes: 60 }],
+      subjectWeeklyTargets: { fizik: 240 },
+      availability: { 0: 90, 1: 90, 2: 60, 3: 120, 4: 45, 5: 180, 6: 0 },
+    },
+  };
+  // Every record and every setting differs from OLD.
+  const NEW: BackupData = {
+    sessions: [{ ...DATA.sessions[1], id: 's3' }],
+    exams: [{ ...DATA.exams[1], id: 'e3' }],
+    topicProgress: [{ topicId: 'tyt.fizik.basinc', status: 'review', updatedAt: 20 }],
+    settings: {
+      dailyGoalMinutes: 120,
+      pomodoro: null,
+      timerMode: 'stopwatch',
+      examDates: { LGS: '2027-06-06' },
+      netTargets: { 'TYT:turkce': 30 },
+      lastSubject: null,
+      dailyGoalHistory: [{ from: '2026-09-10', minutes: 30 }],
+      subjectWeeklyTargets: { kimya: 60 },
+      availability: { 0: 15, 1: 15, 2: 15, 3: 15, 4: 15, 5: 15, 6: 15 },
+    },
+  };
+  const studyPlan = jest.requireMock('../study-plan') as typeof import('../study-plan');
+  const fail = (message: string) => () => {
+    throw new Error(message);
+  };
+
+  beforeEach(() => writeBackupData(OLD));
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a failing settings write brings back every record and every setting', () => {
+    // The last setting written: all the others are already the new ones by then.
+    jest.spyOn(studyPlan, 'saveAvailability').mockImplementationOnce(fail('settings write'));
+    expect(() => writeBackupData(NEW)).toThrow('settings write');
+    expect(readBackupData()).toEqual(OLD);
+  });
+
+  it('a failing row insert leaves every record and every setting as it was', () => {
+    const broken = { ...NEW, sessions: [NEW.sessions[0], NEW.sessions[0]] };
+    expect(() => writeBackupData(broken)).toThrow(/UNIQUE/);
+    expect(readBackupData()).toEqual(OLD);
+  });
+
+  it('the first error is the one thrown when putting the settings back fails too', () => {
+    const save = jest
+      .spyOn(studyPlan, 'saveAvailability')
+      .mockImplementationOnce(fail('settings write'))
+      .mockImplementationOnce(fail('putting back'));
+    expect(() => writeBackupData(NEW)).toThrow('settings write');
+    expect(save).toHaveBeenCalledTimes(2);
+    const { settings: _settings, ...records } = readBackupData();
+    const { settings: _old, ...oldRecords } = OLD;
+    expect(records).toEqual(oldRecords);
+  });
+
+  it('without an error everything is the new data', () => {
+    writeBackupData(NEW);
+    expect(readBackupData()).toEqual(NEW);
+  });
+});
