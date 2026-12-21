@@ -1,4 +1,6 @@
 name: TestFlight
+# asc-submit.yml submits only builds of a run titled exactly "TestFlight release" (a v* tag push included).
+run-name: TestFlight ${{ github.event_name == 'workflow_dispatch' && inputs.internal_only && 'internal-only' || 'release' }}
 
 # Generates the native iOS project with Expo prebuild (ios/ is never committed), archives it with
 # Xcode automatic signing and uploads it to App Store Connect / TestFlight. Adapted from the
@@ -63,7 +65,7 @@ jobs:
     timeout-minutes: 20
     steps:
       # Full history: the check below needs origin/main next to the tagged commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -105,7 +107,7 @@ jobs:
               ;;
           esac
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -125,7 +127,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # No build may reach App Store Connect with the data controller left as a placeholder
       # (KVKK m.10/a, K-31, K-38): App Store Connect can send any uploaded build to external
@@ -161,7 +163,7 @@ jobs:
             ls -d /Applications/Xcode*.app || true
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -488,7 +490,7 @@ jobs:
       # Only after a successful scrub: a log that could not be scrubbed is never uploaded.
       - name: Upload logs
         if: failure() && steps.scrub.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: testflight-failure-${{ github.run_number }}
           path: |

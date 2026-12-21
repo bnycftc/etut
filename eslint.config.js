@@ -1,7 +1,7 @@
 /**
  * ESLint runs eslint-plugin-react-hooks only: the rules of hooks and the React Compiler's checks
- * (app.json turns the compiler on for the bundles), each one a warning. CI prints the findings and
- * never fails on them (.github/workflows/ci.yml, "Lint"); no other lint rules on purpose.
+ * (app.json turns the compiler on for the bundles). rules-of-hooks is an error and fails CI
+ * (.github/workflows/ci.yml, "Lint"), the others are warnings; no other lint rules on purpose.
  * `npm run lint`. The parser only strips TypeScript, nothing is type-checked here (that is tsc).
  */
 
@@ -20,6 +20,9 @@ module.exports = [
     files: ['app/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}'],
     languageOptions: { parser: tsParser },
     plugins: { 'react-hooks': reactHooks },
-    rules: Object.fromEntries(Object.keys(recommended).map((rule) => [rule, 'warn'])),
+    rules: {
+      ...Object.fromEntries(Object.keys(recommended).map((rule) => [rule, 'warn'])),
+      'react-hooks/rules-of-hooks': 'error',
+    },
   },
 ];

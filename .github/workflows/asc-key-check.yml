@@ -13,13 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
       - name: Call App Store Connect API
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
-          pip install --quiet pyjwt cryptography requests
+          python3 -m pip install --quiet --require-hashes --only-binary=:all: -r ci/asc-requirements.txt
           python3 - <<'PY'
           import base64, os, time, jwt, requests
           raw = os.environ["ASC_PRIVATE_KEY"]

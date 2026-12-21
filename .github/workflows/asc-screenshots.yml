@@ -66,10 +66,13 @@ jobs:
     timeout-minutes: 30
     steps:
       # The App Store version this branch is (expo.version), and the typed expect_version if any.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: app.json
+          sparse-checkout: |
+            app.json
+            ci/asc-requirements.txt
           sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Expected App Store version
         id: version
@@ -113,7 +116,7 @@ jobs:
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
 
       - name: Download the screenshots
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ steps.run.outputs.artifact }}
           path: shots
@@ -135,7 +138,7 @@ jobs:
           EXPECT_VERSION: ${{ steps.version.outputs.version }}
           SHOTS_DIR: shots
         run: |
-          pip install --quiet pyjwt cryptography requests
+          python3 -m pip install --quiet --require-hashes --only-binary=:all: -r ci/asc-requirements.txt
           python3 - <<'PY'
           import base64, glob, hashlib, json, os, re, struct, subprocess, sys, time, jwt, requests
           from urllib.parse import urlparse
