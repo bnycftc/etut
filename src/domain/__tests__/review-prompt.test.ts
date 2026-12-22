@@ -28,21 +28,21 @@ const check = (over: Partial<ReviewCheck>): ReviewCheck => ({
 
 describe('App Store rating prompt (X-7)', () => {
   it('uses the rules of the roadmap', () => {
-    expect([REVIEW_MIN_EXAMS, REVIEW_MIN_STREAK_DAYS, REVIEW_INTERVAL_DAYS]).toEqual([3, 7, 120]);
+    expect([REVIEW_MIN_EXAMS, REVIEW_MIN_STREAK_DAYS, REVIEW_INTERVAL_DAYS]).toEqual([2, 3, 120]);
     expect(REVIEW_FINISH_WINDOW_MS).toBe(UNDO_FINISH_MS + 30_000);
   });
 
-  it('asks from the 3rd saved exam on', () => {
+  it('asks from the 2nd saved exam on', () => {
     expect(shouldAskForReview(check({ moment: { kind: 'exam_saved', examCount: 1 } }))).toBe(false);
-    expect(shouldAskForReview(check({ moment: { kind: 'exam_saved', examCount: 2 } }))).toBe(false);
+    expect(shouldAskForReview(check({ moment: { kind: 'exam_saved', examCount: 2 } }))).toBe(true);
     expect(shouldAskForReview(check({ moment: { kind: 'exam_saved', examCount: 3 } }))).toBe(true);
     expect(shouldAskForReview(check({ moment: { kind: 'exam_saved', examCount: 12 } }))).toBe(true);
   });
 
-  it('asks after a session that keeps a 7-day goal streak', () => {
+  it('asks after a session that keeps a 3-day goal streak', () => {
     expect(shouldAskForReview(check({ moment: streak(0) }))).toBe(false);
-    expect(shouldAskForReview(check({ moment: streak(6) }))).toBe(false);
-    expect(shouldAskForReview(check({ moment: streak(7) }))).toBe(true);
+    expect(shouldAskForReview(check({ moment: streak(2) }))).toBe(false);
+    expect(shouldAskForReview(check({ moment: streak(3) }))).toBe(true);
     expect(shouldAskForReview(check({ moment: streak(30) }))).toBe(true);
   });
 

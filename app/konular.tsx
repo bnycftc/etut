@@ -131,9 +131,16 @@ export default function TopicsScreen() {
   };
 
   const applyEarlier = (offer: EarlierOffer) => {
-    setTopicStatuses(offer.ids, 'done', Date.now());
+    const statuses = loadTopicStatuses();
+    const waiting = new Set(loadReviewQueue().map((item) => item.topicId));
+    const ids = offer.ids.filter((id) => statuses[id] === undefined && !waiting.has(id));
+    if (ids.length === 0) {
+      setEarlierOffer(null);
+      return;
+    }
+    setTopicStatuses(ids, 'done', Date.now());
     notifyDataChanged('topics');
-    setEarlierOffer({ ...offer, applied: true });
+    setEarlierOffer({ ...offer, ids, applied: true });
   };
 
   const undoEarlier = (offer: EarlierOffer) => {

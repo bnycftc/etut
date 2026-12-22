@@ -338,7 +338,7 @@ jest.mock('../storage/backup', () => ({
     sessions: CompletedSession[];
     exams: (MockExamWithScores & { marks: TopicMark[] })[];
     topicProgress: { topicId: string; status: 'done' | 'review' }[];
-    settings: { dailyGoalMinutes: number | null; netTargets: Record<string, number> };
+    settings: { dailyGoalMinutes: number | null; netTargets: Record<string, number>; availability?: object };
   }) => {
     memory.sessions = [...data.sessions];
     // Like the real write: the total net is recomputed from the scores.
@@ -348,6 +348,9 @@ jest.mock('../storage/backup', () => ({
     memory.topicStatuses = Object.fromEntries(data.topicProgress.map((t) => [t.topicId, t.status]));
     memory.dailyGoal = data.settings.dailyGoalMinutes;
     memory.netTargets = data.settings.netTargets;
+    // Without it the example plan is empty on Sundays (the default availability keeps them off).
+    const { availability } = data.settings;
+    if (availability !== undefined) mockKvRows.set('etut.studyAvailability.v1', JSON.stringify(availability));
   },
 }));
 
@@ -1360,6 +1363,23 @@ describe('topic tracking', () => {
     act(() => router.push({ pathname: '/konu/[id]', params: { id: changed } }));
     fireEvent.press(screen.getByTestId('topic-detail-review'));
     act(() => router.back());
+    fireEvent.press(screen.getByTestId('topics-earlier-undo'));
+    expect(memory.topicStatuses).toEqual({ [changed]: 'review', [target]: 'done' });
+  });
+
+  it('quick marking: applying the earlier topics keeps a mark set on a topic screen in between', () => {
+    renderRouter(APP_DIR, { initialUrl: '/konular' });
+    fireEvent.press(screen.getByTestId('topics-subject-fizik'));
+    fireEvent.press(screen.getByTestId('topics-quick'));
+    const rows = screen.getAllByTestId(/^topic-quick-tyt\./).map((n) => n.props.testID as string);
+    const [first, changed, third, target] = rows.map((id) => id.replace('topic-quick-', ''));
+    fireEvent.press(screen.getByTestId(rows[3]));
+    expect(screen.getByTestId('topics-mark-earlier')).toBeTruthy();
+    act(() => router.push({ pathname: '/konu/[id]', params: { id: changed } }));
+    fireEvent.press(screen.getByTestId('topic-detail-review'));
+    act(() => router.back());
+    fireEvent.press(screen.getByTestId('topics-mark-earlier'));
+    expect(memory.topicStatuses).toEqual({ [first]: 'done', [changed]: 'review', [third]: 'done', [target]: 'done' });
     fireEvent.press(screen.getByTestId('topics-earlier-undo'));
     expect(memory.topicStatuses).toEqual({ [changed]: 'review', [target]: 'done' });
   });
@@ -5528,16 +5548,15 @@ describe('App Store rating dialog (X-7)', () => {
     Object.defineProperty(AppState, 'currentState', { value: originalAppState, configurable: true, writable: true });
   });
 
-  it('asks as the 3rd saved exam closes the form, then not again within 120 days', async () => {
-    memory.exams = [exam('a', '2026-09-24')];
+  it('asks as the 2nd saved exam closes the form, then not again within 120 days', async () => {
     renderRouter(APP_DIR, { initialUrl: '/denemeler' });
     await saveExam();
-    expect(memory.exams).toHaveLength(2);
+    expect(memory.exams).toHaveLength(1);
     expect(mockReview.requests).toBe(0);
 
-    memory.exams = [exam('a', '2026-09-24'), exam('b', '2026-10-01')];
+    memory.exams = [exam('a', '2026-09-24')];
     await saveExam();
-    expect(memory.exams).toHaveLength(3);
+    expect(memory.exams).toHaveLength(2);
     expect(mockReview).toMatchObject({ requests: 1, askedAt: Date.now() });
 
     memory.exams = memory.exams.slice(1);
@@ -5571,9 +5590,9 @@ describe('App Store rating dialog (X-7)', () => {
     expect(mockReview.requests).toBe(0);
   });
 
-  it('after a session that makes a 7-day goal streak, once "Geri al" is gone', async () => {
+  it('after a session that makes a 3-day goal streak, once "Geri al" is gone', async () => {
     memory.dailyGoal = 30;
-    memory.sessions = pastDays(6);
+    memory.sessions = pastDays(2);
     renderRouter(APP_DIR, { initialUrl: '/' });
     studyAndFinish();
     expect(screen.getByTestId('finish-goal-reached')).toBeTruthy();
@@ -5616,7 +5635,7 @@ describe('App Store rating dialog (X-7)', () => {
 
   it('not for a shorter streak, and not when a new session started within the undo window', async () => {
     memory.dailyGoal = 30;
-    memory.sessions = pastDays(5);
+    memory.sessions = pastDays(1);
     renderRouter(APP_DIR, { initialUrl: '/' });
     studyAndFinish();
     act(() => jest.advanceTimersByTime(UNDO_FINISH_MS + 1000));
