@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { type DayKey, istanbulDayKey, istanbulYear } from '@/domain/istanbul-day';
@@ -77,7 +77,14 @@ export default function OnboardingScreen() {
     if (goal !== null) storeDailyGoal(goal, istanbulDayKey(Date.now()));
     if (customDay !== null) storeCustomExamDate(profile.examType, customDay);
     if (goal !== null || customDay !== null) notifyDataChanged('settings');
-    if (demo) void enterDemo(profile);
+    // The saved profile already closes this screen, so a failure is told in a system alert over the
+    // app that opens (on the student's own, empty data). `Alert` does nothing on the web.
+    if (demo) {
+      enterDemo(profile).catch(() => {
+        if (Platform.OS === 'web') window.alert(tr.demo.failed);
+        else Alert.alert(tr.demo.banner, tr.demo.failed, [{ text: tr.common.ok }]);
+      });
+    }
   };
 
   return (

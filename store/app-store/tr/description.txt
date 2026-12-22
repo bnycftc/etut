@@ -27,7 +27,7 @@ KONULAR VE DENEMELER
 - Derslere hedef net koy; son denemelerinin ortalamasıyla aradaki farkı gör.
 - Deneme analizi: yanlış ve boş soruların konularını işaretle, en çok yanlış yaptığın konuları gör.
 - Ders karnesi: bir dersteki süren, konuların ve netlerin bir arada.
-- Sınav tarihine kalan gün. Gösterilen tarih tahminidir, kendin değiştirebilirsin.
+- Sınav tarihine kalan gün. YKS 2027 için resmî tarih hazır gelir; tarihi kendin de değiştirebilirsin.
 
 IPHONE'DA
 - Sayaç açıkken kilit ekranında ve Dynamic Island'da canlı süre.

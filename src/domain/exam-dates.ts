@@ -1,11 +1,11 @@
 /**
- * Exam dates for the countdown ("sınava geri sayım"). Checked 2026-10-04 (2028–2029 added 2026-10-16):
+ * Exam dates for the countdown ("sınava geri sayım"). Checked 2026-12-22:
  *
- * - ÖSYM had not published its 2027 calendar (osym.gov.tr/Sayfa/SinavTakvimi showed 2026 only;
- *   the 2026 calendar came out mid-November 2025). MEB had not announced LGS 2027 either.
- *   The built-in dates are therefore ESTIMATES, one per exam year, shown as "tahmini"; the student
- *   can set the exact date. When a calendar comes out, its first day goes into
- *   `OFFICIAL_EXAM_DAYS` (one line): it replaces the estimate of that year.
+ * - 2027 is OFFICIAL. ÖSYM's calendar: 2027-YKS TYT 2027-06-19, AYT/YDT 2027-06-20. MEB's "2027
+ *   Yılı Sınav Uygulama Takvimi": LGS 2027-06-13.
+ * - Later years are not announced: their built-in dates are ESTIMATES, one per exam year, shown as
+ *   "tahmini"; the student can set the exact date. When a calendar comes out, its first day goes
+ *   into `OFFICIAL_EXAM_DAYS` (one line): it replaces the estimate of that year.
  * - The countdown takes the first built-in date that has not passed (`resolveExamDate`): after an
  *   exam it moves on to the next one by itself, so a passed estimate does not stay on screen until
  *   an update, and a student a year ahead (11th grade) sees their own year once this one is over.
@@ -22,7 +22,7 @@
  *   score appears not to count for B-group (memur) posts, which most KPSS students aim at.
  *   Default: the next B-group GY-GK, estimated on the first Sunday of September (2026-09-06
  *   pattern): 2028-09-03, then 2030-09-01 (the next one after 2028, so 2029 has a countdown too).
- *   A-group candidates (2027-KPSS A Grubu, estimated 2027-09-05) set their date by hand.
+ *   A-group candidates (2027-KPSS A Grubu GY-GK, official: 2027-09-12) set their date by hand.
  */
 
 import { addDays, type DayKey, dayStartMs, DAY_MS } from './istanbul-day';
@@ -53,8 +53,8 @@ export const ESTIMATED_EXAM_DAYS: Record<ExamType, readonly DayKey[]> = {
  * day replaces the estimate of its year and is shown without "tahmini".
  */
 export const OFFICIAL_EXAM_DAYS: Record<ExamType, readonly DayKey[]> = {
-  YKS: [],
-  LGS: [],
+  YKS: ['2027-06-19'],
+  LGS: ['2027-06-13'],
   KPSS: [],
   DIGER: [],
 };

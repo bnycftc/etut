@@ -55,11 +55,11 @@ tags:
 - assertVisible:
     id: net-calc-net-turkce
     text: "28"
+# The total and the buttons end the page: they cannot be scrolled to the centre.
 - scrollUntilVisible:
     element:
       id: net-calc-total
     direction: DOWN
-    centerElement: true
     timeout: 20000
 - assertVisible:
     id: net-calc-total
@@ -69,7 +69,6 @@ tags:
     element:
       id: net-calc-save
     direction: DOWN
-    centerElement: true
     timeout: 20000
 - tapOn:
     id: net-calc-save

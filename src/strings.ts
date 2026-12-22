@@ -420,6 +420,7 @@ export const tr = {
   common: {
     back: 'Geri',
     cancel: 'Vazgeç',
+    ok: 'Tamam',
     save: 'Kaydet',
     delete: 'Sil',
     /** The button of the system bar above the number pad (it has no return key). */
@@ -476,6 +477,7 @@ export const tr = {
     leave: 'Örnek moddan çık',
     leaveInfo: 'Şu an örnek verileri görüyorsun. Çıkınca kendi kayıtlarına dönersin; örnek veriler silinir.',
     timerRunning: 'Sayaç çalışırken örnek verilere geçilemez. Önce oturumunu bitir.',
+    failed: 'Örnek veriler açılamadı. Kendi kayıtların değişmedi; yeniden dene.',
     backupDisabled: 'Örnek modda yedek alınmaz.',
     /** Ayarlar → profile: the exam and area are the student's own, not changed from the example data. */
     examLocked: 'Örnek modda sınav ve alan değiştirilmez; önce örnek moddan çık.',
