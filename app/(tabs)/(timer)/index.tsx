@@ -29,6 +29,7 @@ import {
 } from '@/storage/kv';
 import { tr } from '@/strings';
 import { setSessionQuestions } from '@/storage/report';
+import { sessionsOverlapping } from '@/storage/sessions';
 import { loadTopicMark, setTopicStatus } from '@/storage/topics';
 import { isSyncActive } from '@/sync/session-sync';
 import {
@@ -56,6 +57,7 @@ import { MAX_FONT_SCALE, ROUNDED_FONT, space, typography, useLargeText, usePalet
 import { QuestionCount } from '@/ui/question-count';
 import { awayCardText, TimerKeepAwake, useFinishCheck } from '@/ui/timer-safety';
 import { PlanCard, useTodaysPlan } from '@/ui/plan-card';
+import { ReviewCard } from '@/ui/review-card';
 import { FirstUseTips } from '@/ui/tips';
 import { TopicPicker } from '@/ui/topic-picker';
 import { noteFinishForWidgetTip, WidgetTip } from '@/ui/widget-tip';
@@ -76,6 +78,8 @@ interface Finished {
   duration: string;
   subjectId: string;
   topicId: string | null;
+  startedAt: number;
+  endedAt: number;
   durationMs: number;
   /** Today's total including the session as saved. */
   todayAfterMs: number;
@@ -112,7 +116,7 @@ export default function TimerScreen() {
     : defaultSubject(examType, loadLastSubject(), yksArea);
   const [pickedTopic, setTopicId] = useState<string | null>(null);
   const topicId = topicOfSubject(examType, yksArea, subjectId, pickedTopic);
-  const [finished, setFinished] = useState<Finished | null>(null);
+  const [lastFinished, setFinished] = useState<Finished | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   // iOS: the content starts under the transparent large-title bar (`Screen`'s automatic insets), so
   // the top of the screen is at minus the bar's height, not at 0 (that would leave the summary's
@@ -134,6 +138,19 @@ export default function TimerScreen() {
   const { today, todayTotal, todayManual, todayQuestions, comparison, todayGoal, streak, studyDays, recentSubjects } =
     useStudyStats(now);
   const large = useLargeText();
+  // The summary goes when a session was started anywhere in the app, on a new day, and when its own
+  // session was deleted (Geçmiş). Under a second nothing was saved, so there is nothing to look for.
+  const stillSaved = useStored(
+    `finished|${lastFinished?.at ?? ''}|${app.dataVersions.sessions}`,
+    () =>
+      lastFinished === null ||
+      lastFinished.durationMs === 0 ||
+      sessionsOverlapping(lastFinished.startedAt, lastFinished.endedAt).some((s) => s.id === lastFinished.id),
+  );
+  const finished =
+    lastFinished !== null && active === null && stillSaved && istanbulDayKey(lastFinished.at) >= today
+      ? lastFinished
+      : null;
   const compare = comparisonLine(comparison);
   const customExamDay = useStored(`examDate|${examType}|${app.dataVersions.settings}`, () =>
     loadCustomExamDate(examType),
@@ -222,6 +239,8 @@ export default function TimerScreen() {
         duration,
         subjectId: done.subjectId,
         topicId: done.topicId,
+        startedAt: done.startedAt,
+        endedAt: done.endedAt,
         durationMs: done.durationMs,
         todayAfterMs,
         sessionTodayMs,
@@ -389,9 +408,10 @@ export default function TimerScreen() {
                   <SavedMark />
                   <View testID="timer-saved" accessible accessibilityLabel={finished.saved} style={styles.grow}>
                     <Label variant="muted">{tr.finish.savedTitle}</Label>
-                    {/* Under a minute the time is words ("1 dakikadan az"): at the hero size they took three
-                        lines beside the ring and broke "dakika/dan" (IOS-05), so they get the smaller size. */}
-                    <Label variant={finished.durationMs < 60_000 ? 'displaySmall' : 'display'}>{finished.duration}</Label>
+                    {/* Under a minute the words ("1 dakikadan az") took three lines in this size (IOS-05). */}
+                    <Label variant="display">
+                      {finished.durationMs < 60_000 ? tr.timer.lessThanMinuteShort : finished.duration}
+                    </Label>
                   </View>
                 </View>
                 {stepReached ? (
@@ -481,8 +501,8 @@ export default function TimerScreen() {
               <View style={styles.grow}>
                 <Label variant="muted">{tr.timer.today}</Label>
                 <View style={styles.totalLine}>
-                  <Label variant="display" testID="today-total">
-                    {formatStudyTime(todayTotal)}
+                  <Label variant="display" testID="today-total" accessibilityLabel={formatStudyTime(todayTotal)}>
+                    {todayTotal > 0 && todayTotal < 60_000 ? tr.timer.lessThanMinuteShort : formatStudyTime(todayTotal)}
                   </Label>
                   {todayQuestions > 0 ? (
                     <Label variant="muted" testID="today-questions">
@@ -515,8 +535,6 @@ export default function TimerScreen() {
           </>
         )}
       </Card>
-
-      {active === null ? <PlanCard blocks={todaysPlan.blocks} onStart={startPlanned} /> : null}
 
       {away !== null && !finishCheck.open ? (
         <Card>
@@ -585,6 +603,9 @@ export default function TimerScreen() {
               app.start(subjectId, { topicId, pomodoro: mode === 'pomodoro' ? pomodoroConfig : null });
             }}
           />
+          {/* Below Başla: above it they pushed the button under the tab bar. */}
+          <ReviewCard limit={3} />
+          <PlanCard blocks={todaysPlan.blocks} onStart={startPlanned} />
         </>
       ) : (
         // Tinted with the subject's colour (8 %); the 2 pt outline in it while the time counts.

@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 
 import { loadTipsSeen, storeTipsSeen } from '../storage/kv';
 import { tr } from '../strings';
+import { backOrReplace } from './back-or-replace';
 import { Button, Label, ResponsiveRow } from './components';
 import { space, usePalette } from './theme';
 
@@ -39,7 +40,7 @@ export function TipsSheet() {
   const last = step === steps.length - 1;
   const close = () => {
     storeTipsSeen();
-    router.back();
+    backOrReplace();
   };
   const next = () => {
     setStep(step + 1);

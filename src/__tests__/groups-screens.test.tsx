@@ -150,6 +150,7 @@ jest.mock('../storage/age-guard', () => ({
   storeYoungestDeclaredBirthYear: () => {},
 }));
 jest.mock('../storage/sessions', () => ({
+  allSessions: () => [],
   saveSession: () => {},
   sessionsOverlapping: () => [],
   recentManualSessions: () => [],
@@ -179,6 +180,20 @@ jest.mock('../storage/db', () => ({
   },
   wipeDatabase: () => {},
 }));
+/** The real store behind the "delete all" pending flag (storage/wipe.ts). */
+jest.mock('expo-sqlite/kv-store', () => {
+  const rows = new Map<string, string>();
+  return {
+    __esModule: true,
+    default: {
+      getItemSync: (key: string) => rows.get(key) ?? null,
+      setItemSync: (key: string, value: string) => {
+        rows.set(key, value);
+      },
+      removeItemSync: (key: string) => rows.delete(key),
+    },
+  };
+});
 /** `kvStore()` rows (the study plan's availability). */
 const mockKvRows = new Map<string, string>();
 jest.mock('../storage/kv-store', () => ({

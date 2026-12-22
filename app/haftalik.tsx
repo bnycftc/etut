@@ -53,7 +53,7 @@ export default function WeeklyScreen() {
     sessionsOverlapping(dayStartMs(previousStart), dayStartMs(weekStart) + 7 * DAY_MS),
   );
   const spans: SessionSpan[] = [...stored];
-  if (active !== null && offset === 0) spans.push(activeSpan(active, now));
+  if (active !== null) spans.push(activeSpan(active, now));
 
   const week = weeklySummary(spans, weekStart, stats.goalOf);
   const previous = weeklySummary(spans, previousStart, null);
@@ -73,7 +73,7 @@ export default function WeeklyScreen() {
     sessionsOverlapping(dayStartMs(month), dayStartMs(addMonths(month, 1))),
   );
   const monthSpans: SessionSpan[] = [...monthStored];
-  if (active !== null && monthOffset === 0) monthSpans.push(activeSpan(active, now));
+  if (active !== null) monthSpans.push(activeSpan(active, now));
   const firstSessionAt = useStored(`first|${dataVersions.sessions}`, firstSessionStartedAt);
   const monthly = monthView(monthSpans, month, stats.today, firstUseDay(profile?.createdAt ?? null, firstSessionAt));
 

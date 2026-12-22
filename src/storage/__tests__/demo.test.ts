@@ -48,6 +48,7 @@ jest.mock('expo-sqlite/kv-store', () => {
       this.rows().delete(key);
     }
     clearSync() {
+      if (disk.fail?.has('clear kv')) throw new Error('clear kv failed');
       this.rows().clear();
     }
     closeSync() {
@@ -116,6 +117,8 @@ type Modules = {
   subjectTargets: typeof import('../subject-targets');
   wipe: typeof import('../wipe');
   studyPlan: typeof import('../study-plan');
+  restorePending: typeof import('../restore-pending');
+  ageGuard: typeof import('../age-guard');
 };
 
 /** A fresh set of modules over the same disk: what the app sees after a restart. */
@@ -131,6 +134,8 @@ function load(): Modules {
       subjectTargets: require('../subject-targets'),
       wipe: require('../wipe'),
       studyPlan: require('../study-plan'),
+      restorePending: require('../restore-pending'),
+      ageGuard: require('../age-guard'),
     };
   });
   return m!;
@@ -244,6 +249,130 @@ it('a reminder turned on in demo mode stays in the demo files: none comes on in 
     expect(after[key].enabled).toBe(false);
   }
   expect([...disk().kv.get('ExpoSQLiteStorage')!.entries()]).toEqual(realKvBefore);
+});
+
+it('timer safety choices are read and written only in the current data files', () => {
+  m.kv.storeKeepAwake(true);
+  m.kv.storeAwayRule('ask');
+  m.demo.enterDemo(PROFILE, NOW);
+  expect(m.kv.loadKeepAwake()).toBe(false);
+  expect(m.kv.loadAwayRule()).toBe('count');
+  m.kv.storeKeepAwake(false);
+  m.kv.storeAwayRule('count');
+  m.demo.exitDemo();
+  expect(m.kv.loadKeepAwake()).toBe(true);
+  expect(m.kv.loadAwayRule()).toBe('ask');
+});
+
+it('restores timer choices and reminder confirmation from a backup, and clears them for old backups', () => {
+  const old = m.backup.readBackupData();
+  delete old.settings.reminders;
+  m.kv.storeKeepAwake(true);
+  m.kv.storeAwayRule('ask');
+  m.kv.storeRemindersConfirmed();
+  const prefs = m.kv.loadReminderPrefs();
+  m.kv.storeReminderPrefs({ ...prefs, daily: { enabled: true, hour: 17, minute: 30 } });
+  const data = m.backup.readBackupData();
+  m.backup.writeBackupData(old);
+  expect(m.kv.loadKeepAwake()).toBe(false);
+  expect(m.kv.loadAwayRule()).toBe('count');
+  expect(m.kv.loadRemindersConfirmed()).toBe(false);
+  const file = parseBackup(serializeBackup(buildBackupFile(data, PROFILE, NOW, '')));
+  if (!file.ok) throw new Error(file.error);
+  m.backup.writeBackupData(file.file);
+  expect(m.kv.loadKeepAwake()).toBe(true);
+  expect(m.kv.loadAwayRule()).toBe('ask');
+  expect(m.kv.loadRemindersConfirmed()).toBe(true);
+  expect(m.kv.loadReminderPrefs().daily).toEqual({ enabled: true, hour: 17, minute: 30 });
+});
+
+it('finishes an interrupted wipe before reading the profile, timer or undo copy', () => {
+  m.kv.storeActiveSession(startSession('real-run', 'tarih', NOW));
+  m.kv.storeReplaceUndo({ createdAt: NOW, text: 'undo' });
+  m.ageGuard.storeYoungestDeclaredBirthYear(2014);
+  // Closed between the two files: the rows are gone, the keys and the pending flag are still there.
+  disk().kv.get('ExpoSQLiteStorage')!.set('etut.wipePending.v1', '1');
+  m.db.wipeDatabase();
+  expect(realRows().every((rows) => Array.isArray(rows) && rows.length === 0)).toBe(true);
+  const restarted = load();
+  restarted.wipe.recoverPendingWipe();
+  expect(restarted.kv.loadProfile()).toBeNull();
+  expect(restarted.kv.loadActiveSession()).toBeNull();
+  expect(restarted.kv.loadReplaceUndo()).toBeNull();
+  expect(restarted.ageGuard.loadYoungestDeclaredBirthYear()).toBe(2014);
+  restarted.kv.storeProfile(PROFILE);
+  load().wipe.recoverPendingWipe();
+  expect(restarted.kv.loadProfile()).toEqual(PROFILE);
+});
+
+describe('a wipe that fails', () => {
+  const PENDING = 'etut.wipePending.v1';
+  const kv = () => disk().kv.get('ExpoSQLiteStorage')!;
+
+  it.each(['write etut.db', 'clear kv'])('(%s) throws, and does not run by itself on a later start', (step) => {
+    disk().fail!.add(step);
+    expect(() => m.wipe.wipeAllData()).toThrow(`${step} failed`);
+    expect(kv().has(PENDING)).toBe(false);
+    disk().fail!.clear();
+    m.sessions.saveSession({ ...REAL_SESSION, id: 'later' }, NOW);
+    const restarted = load();
+    restarted.wipe.recoverPendingWipe();
+    expect(restarted.sessions.allSessions().map((s) => s.id)).toContain('later');
+    expect(restarted.kv.loadProfile()).toEqual(PROFILE);
+  });
+
+  it('throws its own error when the flag cannot be removed either', () => {
+    disk().fail!.add('clear kv').add(`remove ${PENDING}`);
+    expect(() => m.wipe.wipeAllData()).toThrow('clear kv failed');
+  });
+
+  it.each([
+    ['the rows', ['write etut.db'], false],
+    ['the keys', ['clear kv'], false],
+    ['the keys, and removing the flag', ['clear kv', `remove ${PENDING}`], true],
+  ])('on start (%s): the app still opens', (_, failing, flagLeft) => {
+    kv().set(PENDING, '1');
+    failing.forEach((f) => disk().fail!.add(f));
+    const restarted = load();
+    expect(() => restarted.wipe.recoverPendingWipe()).not.toThrow();
+    expect(kv().has(PENDING)).toBe(flagLeft);
+    expect(restarted.kv.loadProfile()).toEqual(PROFILE);
+  });
+});
+
+it.each([[false], [true]])('recovers a pending restore once (rows committed: %s)', (rowsCommitted) => {
+  m.kv.storeReplaceUndo({ createdAt: NOW, text: 'undo' });
+  const old = m.backup.readBackupData();
+  m.restorePending.savePendingRestore(old, PROFILE, 2014);
+  m.kv.storeProfile({ ...PROFILE, birthYear: 2015, soloOnly: true });
+  m.ageGuard.storeYoungestDeclaredBirthYear(2015);
+  m.kv.storeDailyGoal(120, '2026-10-12');
+  if (rowsCommitted) m.sessions.saveSession({ ...REAL_SESSION, id: 'new-row' }, NOW);
+  const restarted = load();
+  restarted.restorePending.recoverPendingRestore();
+  expect(restarted.backup.readBackupData()).toEqual(old);
+  expect(restarted.kv.loadProfile()).toEqual(PROFILE);
+  expect(restarted.ageGuard.loadYoungestDeclaredBirthYear()).toBe(2014);
+  expect(restarted.kv.loadReplaceUndo()).toEqual({ createdAt: NOW, text: 'undo' });
+  restarted.kv.storeDailyGoal(90, '2026-10-12');
+  load().restorePending.recoverPendingRestore();
+  expect(restarted.kv.loadDailyGoal()).toBe(90);
+});
+
+it('discards unreadable and failed recovery snapshots before a later restart', () => {
+  const key = 'etut.restorePending.v1';
+  const kv = disk().kv.get('ExpoSQLiteStorage')!;
+  kv.set(key, 'unreadable');
+  expect(() => load().restorePending.recoverPendingRestore()).not.toThrow();
+  expect(kv.has(key)).toBe(false);
+  m.restorePending.savePendingRestore(m.backup.readBackupData(), PROFILE, null);
+  disk().fail!.add('write etut.db');
+  expect(() => load().restorePending.recoverPendingRestore()).not.toThrow();
+  expect(kv.has(key)).toBe(false);
+  disk().fail!.clear();
+  m.kv.storeDailyGoal(45, '2026-10-12');
+  load().restorePending.recoverPendingRestore();
+  expect(m.kv.loadDailyGoal()).toBe(45);
 });
 
 it('the example plan has blocks on all seven days of the week, Sunday included', () => {

@@ -19,6 +19,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   Vibration,
 } from 'react-native';
 
@@ -393,7 +394,10 @@ jest.mock('../storage/sessions', () => ({
   allSessions: () => memory.sessions,
   firstSessionStartedAt: () =>
     memory.sessions.length === 0 ? null : Math.min(...memory.sessions.map((s) => s.startedAt)),
-  recentManualSessions: () => memory.sessions.filter((s) => s.source === 'manual').reverse(),
+  recentManualSessions: (limit: number) => {
+    const manual = memory.sessions.filter((s) => s.source === 'manual').reverse();
+    return limit < 0 ? manual : manual.slice(0, limit);
+  },
   deleteManualSession: (id: string) => {
     memory.sessions = memory.sessions.filter((s) => !(s.id === id && s.source === 'manual'));
   },
@@ -437,6 +441,10 @@ jest.mock('../storage/topics', () => ({
     else next[id] = status;
     memory.topicStatuses = next;
     memory.topicTimes = { ...memory.topicTimes, [id]: now };
+  },
+  setTopicStatuses: (ids: readonly string[], status: 'done' | 'review' | null, now: number) => {
+    const { setTopicStatus } = jest.requireMock<typeof import('../storage/topics')>('../storage/topics');
+    for (const id of ids) setTopicStatus(id, status, now);
   },
 }));
 
@@ -515,6 +523,20 @@ jest.mock('../storage/db', () => ({
     memory.sessions = [];
   },
 }));
+/** The real store behind the "delete all" pending flag (storage/wipe.ts). */
+jest.mock('expo-sqlite/kv-store', () => {
+  const rows = new Map<string, string>();
+  return {
+    __esModule: true,
+    default: {
+      getItemSync: (key: string) => rows.get(key) ?? null,
+      setItemSync: (key: string, value: string) => {
+        rows.set(key, value);
+      },
+      removeItemSync: (key: string) => rows.delete(key),
+    },
+  };
+});
 /** `kvStore()` rows (the study plan's availability). */
 const mockKvRows = new Map<string, string>();
 jest.mock('../storage/kv-store', () => ({
@@ -889,11 +911,8 @@ describe('the moment after Bitir', () => {
     jump(40_000);
     fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
     expect(screen.getByTestId('timer-saved').props.accessibilityLabel).toBe('Kaydedildi: 1 dakikadan az');
-    // Words, not a number: the smaller hero size, so they do not take three lines beside the ring
-    // or break inside "dakikadan" (IOS-05). No text in the 40 pt size then.
-    const saved = within(screen.getByTestId('timer-saved')).getByText('1 dakikadan az');
-    expect(StyleSheet.flatten(saved.props.style)).toMatchObject({ fontSize: 24 });
-    expect(displayTexts()).toEqual([]);
+    // The 40 pt figure is the short form: the words took three lines beside the ring (IOS-05).
+    expect(within(screen.getByTestId('timer-saved')).getByText('<1 dk')).toBeTruthy();
     // 40 s of a 4-hour goal moves nothing visible: the step line is left out.
     expect(screen.getByTestId('finish-detail').props.children).toBe('Fizik çalıştın');
     expect(screen.getByTestId('today-total').props.children).toBe('1 dakikadan az');
@@ -944,6 +963,48 @@ describe('the moment after Bitir', () => {
     expect(memory.sessions).toHaveLength(1);
     // A new session clears the summary.
     fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
+    expect(screen.queryByTestId('timer-saved')).toBeNull();
+  });
+
+  it('the summary goes when the next session is started from a topic page', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
+    jump(2 * 60_000);
+    fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
+    expect(screen.getByTestId('timer-saved')).toBeTruthy();
+    act(() => router.push('/konu/tyt.fizik.basinc'));
+    fireEvent.press(screen.getByTestId('topic-detail-start'));
+    expect(memory.active?.topicId).toBe('tyt.fizik.basinc');
+    expect(screen.getByTestId('timer-status').props.children).toBe('Çalışıyorsun');
+    expect(screen.queryByTestId('timer-saved')).toBeNull();
+  });
+
+  it('the summary goes when the day changes', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
+    jump(2 * 60_000);
+    fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
+    expect(screen.getByTestId('timer-saved')).toBeTruthy();
+    jump(24 * 3_600_000);
+    // The idle screen looks at the clock once a minute.
+    act(() => jest.advanceTimersByTime(60_000));
+    expect(screen.queryByTestId('timer-saved')).toBeNull();
+    expect(memory.sessions).toHaveLength(1);
+  });
+
+  it('the summary goes when its session was deleted in Geçmiş', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
+    jump(2 * 60_000);
+    fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
+    const { id, startedAt } = memory.sessions[0];
+    const day = jest.requireActual('../domain/istanbul-day').istanbulDayKey(startedAt);
+    act(() => router.push('/gecmis'));
+    fireEvent.press(screen.getByTestId(`history-sessions-${day}`));
+    fireEvent.press(screen.getByTestId(`history-delete-${id}`));
+    fireEvent.press(screen.getByTestId(`history-delete-yes-${id}`));
+    act(() => router.back());
+    expect(screen.getByRole('button', { name: 'Başla' })).toBeTruthy();
     expect(screen.queryByTestId('timer-saved')).toBeNull();
   });
 
@@ -1233,6 +1294,76 @@ describe('topic tracking', () => {
     expect(screen.getByText('1 konu tekrar bekliyor')).toBeTruthy();
   });
 
+  it('quick marking: one tap per topic, the earlier ones in one go, and back', () => {
+    memory.topicStatuses = { 'tyt.fizik.madde-ve-ozellikleri': 'review' };
+    renderRouter(APP_DIR, { initialUrl: '/konular' });
+    fireEvent.press(screen.getByTestId('topics-subject-fizik'));
+    fireEvent.press(screen.getByTestId('topics-quick'));
+    // Curriculum order, no per-topic chips.
+    const rows = screen.getAllByTestId(/^topic-quick-tyt\./).map((n) => n.props.testID as string);
+    expect(rows.slice(0, 2)).toEqual([
+      'topic-quick-tyt.fizik.fizik-bilimine-giris',
+      'topic-quick-tyt.fizik.madde-ve-ozellikleri',
+    ]);
+    expect(screen.queryByTestId('topic-done-tyt.fizik.basinc')).toBeNull();
+    expect(screen.getByTestId('topic-quick-tyt.fizik.madde-ve-ozellikleri').props.accessibilityLabel).toBe(
+      'TYT Madde ve Özellikleri: Tekrar lazım',
+    );
+
+    const target = rows[4].replace('topic-quick-', '');
+    fireEvent.press(screen.getByTestId(rows[4]));
+    expect(screen.getByTestId(rows[4]).props.accessibilityState).toMatchObject({ checked: true });
+    // Four come before it; the "tekrar lazım" one keeps its mark.
+    expect(screen.getByText('Önceki 3 konuyu da bitti say')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('topics-mark-earlier'));
+    expect(Object.values(memory.topicStatuses).filter((s) => s === 'done')).toHaveLength(4);
+    expect(memory.topicStatuses['tyt.fizik.madde-ve-ozellikleri']).toBe('review');
+    fireEvent.press(screen.getByTestId('topics-earlier-undo'));
+    expect(memory.topicStatuses).toEqual({ 'tyt.fizik.madde-ve-ozellikleri': 'review', [target]: 'done' });
+    expect(screen.queryByTestId('topics-mark-earlier')).toBeNull();
+
+    // A second tap takes the mark off; the review filter and quick marking exclude each other.
+    fireEvent.press(screen.getByTestId(rows[4]));
+    expect(memory.topicStatuses[target]).toBeUndefined();
+    fireEvent.press(screen.getByTestId('topics-filter-review'));
+    expect(screen.queryAllByTestId(/^topic-quick-/)).toHaveLength(0);
+    expect(screen.getByTestId('topic-review-tyt.fizik.madde-ve-ozellikleri')).toBeTruthy();
+  });
+
+  it('quick marking: the earlier-topics offer leaves out unmarked topics waiting for a review', () => {
+    const missed = 'tyt.fizik.fizik-bilimine-giris';
+    memory.marks = { e1: [{ sectionId: 'fen', topicId: missed, wrong: 2, blank: 0 }] };
+    renderRouter(APP_DIR, { initialUrl: '/konular' });
+    fireEvent.press(screen.getByTestId('topics-subject-fizik'));
+    fireEvent.press(screen.getByTestId('topics-quick'));
+    const rows = screen.getAllByTestId(/^topic-quick-tyt\./).map((n) => n.props.testID as string);
+    // Only the missed topic comes before the second one: nothing to offer.
+    fireEvent.press(screen.getByTestId(rows[1]));
+    expect(screen.queryByTestId('topics-mark-earlier')).toBeNull();
+    fireEvent.press(screen.getByTestId(rows[4]));
+    expect(screen.getByText('Önceki 2 konuyu da bitti say')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('topics-mark-earlier'));
+    expect(Object.values(memory.topicStatuses).filter((s) => s === 'done')).toHaveLength(4);
+    expect(memory.topicStatuses[missed]).toBeUndefined();
+  });
+
+  it('quick marking: undoing the earlier topics keeps a mark set on a topic screen in between', () => {
+    renderRouter(APP_DIR, { initialUrl: '/konular' });
+    fireEvent.press(screen.getByTestId('topics-subject-fizik'));
+    fireEvent.press(screen.getByTestId('topics-quick'));
+    const rows = screen.getAllByTestId(/^topic-quick-tyt\./).map((n) => n.props.testID as string);
+    const target = rows[2].replace('topic-quick-', '');
+    fireEvent.press(screen.getByTestId(rows[2]));
+    fireEvent.press(screen.getByTestId('topics-mark-earlier'));
+    const changed = 'tyt.fizik.madde-ve-ozellikleri';
+    expect(memory.topicStatuses[changed]).toBe('done');
+    act(() => router.push({ pathname: '/konu/[id]', params: { id: changed } }));
+    fireEvent.press(screen.getByTestId('topic-detail-review'));
+    act(() => router.back());
+    fireEvent.press(screen.getByTestId('topics-earlier-undo'));
+    expect(memory.topicStatuses).toEqual({ [changed]: 'review', [target]: 'done' });
+  });
+
   it('topics screen: "tekrar lazım" topics come first; a mark made there does not move the rows', () => {
     memory.topicStatuses = { 'tyt.fizik.dalgalar': 'review', 'tyt.fizik.basinc': 'done' };
     renderRouter(APP_DIR, { initialUrl: '/konular' });
@@ -1254,6 +1385,43 @@ describe('topic tracking', () => {
   });
 });
 
+describe('quick marking: the second tap', () => {
+  const REVIEW = 'tyt.fizik.madde-ve-ozellikleri';
+  const DONE = 'tyt.fizik.basinc';
+  const tap = (id: string) => fireEvent.press(screen.getByTestId(`topic-quick-${id}`));
+
+  beforeEach(() => {
+    memory.profile = ADULT_SAYISAL;
+    memory.topicStatuses = { [REVIEW]: 'review', [DONE]: 'done' };
+    memory.topicTimes = { [REVIEW]: 7, [DONE]: 8 };
+    renderRouter(APP_DIR, { initialUrl: '/konular' });
+    fireEvent.press(screen.getByTestId('topics-subject-fizik'));
+    fireEvent.press(screen.getByTestId('topics-quick'));
+  });
+
+  it('gives back the mark and its time from before the first tap', () => {
+    tap(REVIEW);
+    expect(memory.topicStatuses[REVIEW]).toBe('done');
+    tap(REVIEW);
+    expect(memory.topicStatuses[REVIEW]).toBe('review');
+    expect(memory.topicTimes[REVIEW]).toBe(7);
+    // Done before: the first tap clears it, the second one brings it back.
+    tap(DONE);
+    expect(memory.topicStatuses[DONE]).toBeUndefined();
+    tap(DONE);
+    expect(memory.topicStatuses[DONE]).toBe('done');
+    expect(memory.topicTimes[DONE]).toBe(8);
+  });
+
+  it('is forgotten when quick marking is closed', () => {
+    tap(REVIEW);
+    fireEvent.press(screen.getByTestId('topics-quick'));
+    fireEvent.press(screen.getByTestId('topics-quick'));
+    tap(REVIEW);
+    expect(memory.topicStatuses[REVIEW]).toBeUndefined();
+  });
+});
+
 describe('manual entry ("elle")', () => {
   beforeEach(() => {
     memory.profile = ADULT_SAYISAL;
@@ -1266,6 +1434,32 @@ describe('manual entry ("elle")', () => {
     fireEvent.changeText(screen.getByTestId('manual-duration-minutes'), minutes);
     fireEvent.press(screen.getByTestId('manual-add'));
   }
+
+  it('lists the last 10 entries; "Tümünü göster" brings the older ones', () => {
+    const entry = (i: number): CompletedSession => ({
+      id: `m${i}`,
+      subjectId: 'fizik',
+      topicId: null,
+      startedAt: Date.parse('2026-09-01T09:00:00Z') + i * 3_600_000,
+      endedAt: Date.parse('2026-09-01T09:30:00Z') + i * 3_600_000,
+      pauses: [],
+      durationMs: 30 * 60_000,
+      source: 'manual',
+    });
+    memory.sessions = Array.from({ length: 10 }, (_, i) => entry(i));
+    renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
+    expect(screen.getAllByTestId(/^manual-delete-m/)).toHaveLength(10);
+    expect(screen.queryByTestId('manual-show-all')).toBeNull();
+    screen.unmount();
+
+    memory.sessions = Array.from({ length: 12 }, (_, i) => entry(i));
+    renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
+    expect(screen.getAllByTestId(/^manual-delete-m/)).toHaveLength(10);
+    expect(screen.queryByTestId('manual-delete-m1')).toBeNull();
+    fireEvent.press(screen.getByTestId('manual-show-all'));
+    expect(screen.getAllByTestId(/^manual-delete-m/)).toHaveLength(12);
+    expect(screen.queryByTestId('manual-show-all')).toBeNull();
+  });
 
   it('adds a past session labelled "elle", refuses overlaps and over-long entries', () => {
     renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
@@ -1432,6 +1626,40 @@ describe('mock exam analysis', () => {
         ],
       },
     ];
+  });
+
+  it('leaving with unsaved marks asks first; saving and unchanged marks do not', () => {
+    const topic = 'analysis-add-tyt.matematik.mutlak-deger';
+    const scrollToEnd = jest.mocked(ScrollView.prototype.scrollToEnd);
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    const open = () => act(() => router.push('/analiz/e1'));
+    open();
+    act(() => router.back());
+    expect(screen.queryByTestId('analysis-save')).toBeNull();
+
+    open();
+    fireEvent.press(screen.getByTestId(topic));
+    scrollToEnd.mockClear();
+    act(() => router.back());
+    expect(screen.getByTestId('analysis-discard-question')).toBeTruthy();
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    fireEvent.press(screen.getByTestId('analysis-discard-stay'));
+    expect(screen.queryByTestId('analysis-discard-question')).toBeNull();
+    expect(screen.getByTestId('analysis-tagged-matematik').props.children).toBe('İşaretlenen: 1/6 yanlış · 0/4 boş');
+    act(() => router.back());
+    fireEvent.press(screen.getByTestId('analysis-discard-leave'));
+    expect(screen.queryByTestId('analysis-save')).toBeNull();
+    expect(memory.marks.e1 ?? []).toEqual([]);
+
+    open();
+    fireEvent.press(screen.getByTestId(topic));
+    fireEvent.press(screen.getByTestId('analysis-save'));
+    expect(screen.queryByTestId('analysis-save')).toBeNull();
+    expect(memory.marks.e1).toHaveLength(1);
+    // Stored marks opened again are not a change.
+    open();
+    act(() => router.back());
+    expect(screen.queryByTestId('analysis-save')).toBeNull();
   });
 
   it('reminds about the pending analysis, tags topics and then drops the reminder', () => {
@@ -1695,6 +1923,59 @@ describe('mock exam entry, editing and charts', () => {
     expect(memory.saves).toBe(0);
   });
 
+  it('each paper keeps its own counts; only the shown one is saved', () => {
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    fireEvent.press(screen.getByTestId('exams-add'));
+    fireEvent.changeText(screen.getByTestId('exam-correct-matematik'), '30');
+    fireEvent.press(screen.getByTestId('exam-kind-AYT_SAY'));
+    expect(screen.getByTestId('exam-correct-matematik').props.value).toBe('');
+    fireEvent.changeText(screen.getByTestId('exam-correct-matematik'), '12');
+    fireEvent.press(screen.getByTestId('exam-kind-TYT'));
+    expect(screen.getByTestId('exam-correct-matematik').props.value).toBe('30');
+    fireEvent.press(screen.getByTestId('exam-save'));
+    expect(memory.exams).toHaveLength(1);
+    expect(memory.exams[0]).toMatchObject({ kind: 'TYT', totalNet: 30 });
+  });
+
+  it('counts typed on another paper: a note says they are not saved, and Vazgeç asks', () => {
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    fireEvent.press(screen.getByTestId('exams-add'));
+    // A typed 0 is nothing entered.
+    fireEvent.changeText(screen.getByTestId('exam-correct-turkce'), '0');
+    fireEvent.press(screen.getByTestId('exam-kind-AYT_SAY'));
+    expect(screen.queryByTestId('exam-form-other-kinds')).toBeNull();
+    fireEvent.press(screen.getByTestId('exam-kind-TYT'));
+    fireEvent.changeText(screen.getByTestId('exam-correct-turkce'), '10');
+    expect(screen.queryByTestId('exam-form-other-kinds')).toBeNull();
+    fireEvent.press(screen.getByTestId('exam-kind-AYT_SAY'));
+    expect(screen.getByTestId('exam-form-other-kinds').props.children).toBe(
+      'Kaydet yalnız AYT Sayısal sayılarını kaydeder. TYT için yazdıkların kaydedilmez.',
+    );
+    fireEvent.press(screen.getByTestId('exam-cancel'));
+    expect(screen.getByTestId('exam-discard-question')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('exam-discard-leave'));
+    expect(screen.queryByTestId('exam-form')).toBeNull();
+    expect(memory.saves).toBe(0);
+  });
+
+  it('edit: the saved counts of the first paper are not new input, a changed one is', () => {
+    memory.exams = [TYT_E1];
+    renderRouter(APP_DIR, { initialUrl: '/deneme/e1' });
+    fireEvent.press(screen.getByTestId('exam-edit'));
+    fireEvent.press(screen.getByTestId('exam-kind-AYT_SAY'));
+    expect(screen.queryByTestId('exam-form-other-kinds')).toBeNull();
+    fireEvent.changeText(screen.getByTestId('exam-correct-matematik'), '12');
+    // Back on the saved paper, unchanged: the counts typed for AYT alone make leaving ask.
+    fireEvent.press(screen.getByTestId('exam-kind-TYT'));
+    expect(screen.getByTestId('exam-form-other-kinds').props.children).toMatch(/AYT Sayısal için yazdıkların/);
+    fireEvent.press(screen.getByTestId('exam-cancel'));
+    expect(screen.getByTestId('exam-discard-question')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('exam-discard-stay'));
+    fireEvent.changeText(screen.getByTestId('exam-correct-turkce'), '31');
+    fireEvent.press(screen.getByTestId('exam-kind-AYT_SAY'));
+    expect(screen.getByTestId('exam-form-other-kinds').props.children).toMatch(/TYT için yazdıkların/);
+  });
+
   it('edit: closing unchanged does not ask, a change does; an emptied form is not saved', () => {
     memory.exams = [TYT_E1];
     renderRouter(APP_DIR, { initialUrl: '/deneme/e1' });
@@ -1761,6 +2042,21 @@ describe('mock exam entry, editing and charts', () => {
     expect(screen.queryByTestId('analysis-reminder')).toBeNull();
     fireEvent.press(screen.getByTestId('exams-saved-analysis'));
     expect(screen.getByTestId('analysis-tagged-turkce')).toBeTruthy();
+    // One lesson open at a time: the first to analyse, then the next one on its button or header.
+    const openChips = () =>
+      new Set(screen.queryAllByTestId(/^analysis-add-tyt\./).map((n) => (n.props.testID as string).split('.')[1]));
+    const expanded = (id: string) =>
+      screen.getByTestId(`analysis-section-${id}`).props.accessibilityState.expanded as boolean;
+    expect(openChips()).toEqual(new Set(['turkce']));
+    expect(expanded('turkce')).toBe(true);
+    fireEvent.press(screen.getByTestId('analysis-next-turkce'));
+    expect(expanded('turkce')).toBe(false);
+    expect(openChips().has('turkce')).toBe(false);
+    expect(openChips().size).toBe(1);
+    fireEvent.press(screen.getByTestId('analysis-section-turkce'));
+    expect(openChips()).toEqual(new Set(['turkce']));
+    fireEvent.press(screen.getByTestId('analysis-section-turkce'));
+    expect(openChips().size).toBe(0);
 
     // Back on the list: the confirmation was a moment; the usual reminder takes over.
     act(() => router.back());
@@ -1844,6 +2140,36 @@ describe('mock exam entry, editing and charts', () => {
     const { addDays, istanbulDayKey } = jest.requireActual('../domain/istanbul-day');
     expect(memory.exams[0].takenOn).toBe(addDays(istanbulDayKey(Date.now()), -1));
     keyboardSpy.mockRestore();
+  });
+
+  it.each([
+    ['28', false, 1],
+    ['2', false, 0],
+    ['28', true, 0],
+  ])('typing %s with screen reader=%s focuses the next field %i times', async (value, screenReader, calls) => {
+    const checkReader = AccessibilityInfo.isScreenReaderEnabled;
+    const readerWasMocked = jest.isMockFunction(checkReader);
+    const originalCheck = readerWasMocked ? checkReader.getMockImplementation() : undefined;
+    const reader = jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(screenReader);
+    let focus: jest.SpyInstance | undefined;
+    try {
+      renderRouter(APP_DIR, { initialUrl: '/deneme/yeni' });
+      await act(async () => {});
+      expect(reader).toHaveBeenCalled();
+
+      const wrong = screen.UNSAFE_getAllByType(TextInput).find((input) => input.props.testID === 'exam-wrong-turkce');
+      focus = jest.spyOn(wrong!.instance as TextInput, 'focus').mockImplementation(() => {});
+      // The jest TextInput shares one focus mock between all inputs and tests.
+      focus.mockClear();
+      fireEvent.changeText(screen.getByTestId('exam-correct-turkce'), value);
+      expect(screen.getByTestId('exam-correct-turkce').props.value).toBe(value);
+      expect(focus).toHaveBeenCalledTimes(calls);
+      if (calls > 0) expect(focus.mock.contexts[0]).toBe(wrong!.instance);
+    } finally {
+      focus?.mockRestore();
+      if (originalCheck) reader.mockImplementation(originalCheck);
+      else reader.mockRestore();
+    }
   });
 
   it('chips name the choice they belong to', () => {
@@ -1951,6 +2277,7 @@ describe('mock exam entry, editing and charts', () => {
   it('analysis steppers say which topic they change', () => {
     memory.exams = [{ ...TYT_E1, analysisDoneAt: null }];
     renderRouter(APP_DIR, { initialUrl: '/analiz/e1' });
+    fireEvent.press(screen.getByTestId('analysis-section-matematik'));
     fireEvent.press(screen.getByLabelText('Mutlak Değer'));
     fireEvent.press(screen.getByLabelText('Matematik: ayrıntıyı göster'));
     expect(screen.getByLabelText('Matematik: ayrıntıyı gizle')).toBeTruthy();
@@ -2481,6 +2808,19 @@ describe('other screens render', () => {
   });
 
   it('exams', () => {
+    memory.exams = [
+      {
+        id: 'e1',
+        kind: 'TYT',
+        scope: 'genel',
+        bransSectionId: null,
+        takenOn: '2026-10-01',
+        totalNet: 30,
+        createdAt: 1,
+        analysisDoneAt: 1,
+        scores: [{ sectionId: 'turkce', questions: 40, correct: 30, wrong: 0 }],
+      },
+    ];
     renderRouter(APP_DIR, { initialUrl: '/denemeler' });
     expect(screen.getByRole('button', { name: 'Deneme ekle' })).toBeTruthy();
     expect(screen.getByText('TYT genel deneme netleri')).toBeTruthy();
@@ -2505,6 +2845,52 @@ describe('other screens render', () => {
   pressAlert('Evet, hepsini sil');
     expect(memory.profile).toBeNull();
     expect(screen.getByText('Hazırlandığın sınav')).toBeTruthy();
+  });
+
+  it('settings: a delete that fails says so, keeps the profile and shows what is left; a retry works', () => {
+    memory.sessions = [
+      {
+        id: 'a',
+        subjectId: 'fizik',
+        topicId: 'tyt.fizik.basinc',
+        startedAt: Date.parse('2026-10-01T07:00:00Z'),
+        endedAt: Date.parse('2026-10-01T07:45:00Z'),
+        pauses: [],
+        durationMs: 45 * 60_000,
+        source: 'timer',
+      },
+    ];
+    renderRouter(APP_DIR, { initialUrl: '/konular' });
+    fireEvent.press(screen.getByTestId('topics-subject-fizik'));
+    act(() => router.push('/ayarlar'));
+    // The topics screen stays mounted under the settings.
+    const topicTime = () => screen.queryByText('45 dk', { includeHiddenElements: true });
+    expect(topicTime()).not.toBeNull();
+    // The rows are deleted, then the settings are not.
+    const wipe = jest
+      .spyOn(jest.requireMock<typeof import('../storage/kv')>('../storage/kv'), 'wipeKeyValueStore')
+      .mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+    try {
+      fireEvent.press(screen.getByTestId('settings-delete-all'));
+      pressAlert('Evet, hepsini sil');
+      expect(lastAlert()).toMatchObject({
+        title: 'Tüm verileri sil',
+        message: 'Silme tamamlanamadı. Uygulamayı kapatıp aç, sonra yeniden dene.',
+      });
+      expect(memory.profile).not.toBeNull();
+      expect(screen.getByTestId('settings-screen')).toBeTruthy();
+      expect(screen.queryByTestId('topics-screen', { includeHiddenElements: true })).not.toBeNull();
+      expect(topicTime()).toBeNull();
+
+      fireEvent.press(screen.getByTestId('settings-delete-all'));
+      pressAlert('Evet, hepsini sil');
+      expect(memory.profile).toBeNull();
+      expect(screen.getByText('Hazırlandığın sınav')).toBeTruthy();
+    } finally {
+      wipe.mockRestore();
+    }
   });
 
   it('"Önce yedek al" in the delete dialog shares the backup and deletes nothing; deleting stays a choice of its own', async () => {
@@ -3104,6 +3490,14 @@ describe('empty states', () => {
     renderRouter(APP_DIR, { initialUrl: '/denemeler' });
     expect(screen.getByTestId('exams-empty')).toBeTruthy();
     expect(screen.queryByTestId('exams-empty-action')).toBeNull();
+  });
+
+  it('before the first exam Denemeler shows no charts, target form or list title', () => {
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    expect(screen.getByTestId('exams-add')).toBeTruthy();
+    expect(screen.queryByTestId('trend-target-input')).toBeNull();
+    expect(screen.queryByText('Tüm denemeler')).toBeNull();
+    expect(screen.queryByText('En çok yanlış yaptığın 5 konu')).toBeNull();
   });
 
   it('an empty week leads to the timer; a past week does not', () => {
@@ -4559,6 +4953,30 @@ describe('ders karnesi, soru sayısı, ders hedefi, aylık görünüm', () => {
     expect(screen.getByTestId('today-questions').props.children).toBe('· 35 soru');
   });
 
+  it('the question count is saved as typed, silently; an emptied box or a too large number clears it', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
+    act(() => {
+      jest.setSystemTime(Date.now() + 30 * 60_000);
+      jest.advanceTimersByTime(1000);
+    });
+    fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
+    const type = (value: string) => fireEvent.changeText(screen.getByTestId('finish-questions-input'), value);
+    type('');
+    expect(screen.getByTestId('finish-undo')).toBeTruthy();
+    type('35');
+    expect(memory.sessions[0].questions).toBe(35);
+    expect(screen.queryByTestId('finish-questions-message')).toBeNull();
+    type('5000');
+    expect(memory.sessions[0].questions ?? null).toBeNull();
+    expect(screen.getByTestId('finish-questions-message')).toBeTruthy();
+    type('50');
+    expect(memory.sessions[0].questions).toBe(50);
+    type('');
+    expect(memory.sessions[0].questions ?? null).toBeNull();
+    expect(screen.queryByTestId('finish-questions-message')).toBeNull();
+  });
+
   it('"Elle ekle" takes an optional count; a wrong one stops the entry with a message', () => {
     renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
     fireEvent.press(screen.getByTestId('manual-subject-kimya'));
@@ -5011,7 +5429,8 @@ describe('accessibility names on key screens', () => {
     // A name of one paper only stays as it is.
     expect(screen.getByTestId('topic-ayt.matematik.turev').props.accessibilityLabel).toBe('Türev');
     fireEvent.press(screen.getByTestId('topic-ayt.matematik.fonksiyonlar'));
-    expect(screen.getByText('AYT Fonksiyonlar')).toBeTruthy();
+    // The picked topic and its row on the "Bugün tekrar" card.
+    expect(screen.getAllByText('AYT Fonksiyonlar')).toHaveLength(2);
 
     act(() => router.push('/denemeler'));
     expect(screen.getByLabelText('TYT Fonksiyonlar: tekrar lazım')).toBeTruthy();
@@ -5328,16 +5747,50 @@ describe('study plan (0.5.0)', () => {
     expect(screen.queryByTestId('plan-card')).toBeNull();
   });
 
+  it('home order: Başla, then the reviews due today (3, the rest on request), then the plan', () => {
+    const ids = ['dalgalar', 'basinc', 'madde-ve-ozellikleri', 'fizik-bilimine-giris'].map((t) => `tyt.fizik.${t}`);
+    memory.topicStatuses = Object.fromEntries(ids.map((id) => [id, 'review' as const]));
+    memory.topicTimes = Object.fromEntries(ids.map((id) => [id, Date.parse('2026-10-01T09:00:00Z')]));
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    const order = screen.getAllByTestId(/^(timer-start|review-queue|plan-card)$/).map((n) => n.props.testID as string);
+    expect(order).toEqual(['timer-start', 'review-queue', 'plan-card']);
+    expect(screen.getByText('Bugün tekrar: 4 konu')).toBeTruthy();
+    expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(3);
+    fireEvent.press(screen.getByTestId('review-queue-all'));
+    expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(4);
+    fireEvent.press(screen.getByTestId('review-queue-tyt.fizik.basinc'));
+    expect(screen.getByTestId('topic-detail-next-review').props.children).toBe('Bugün');
+    act(() => router.back());
+    fireEvent.press(screen.getByTestId('timer-start'));
+    expect(screen.queryByTestId('review-queue')).toBeNull();
+  });
+
   it('the Plan tab opens on the week: 7 days, the phase and the weekly total', () => {
     renderRouter(APP_DIR, { initialUrl: '/' });
     act(() => router.push('/plan'));
     expect(screen.getByTestId('plan-week')).toBeTruthy();
+    const toggle = screen.queryByTestId('plan-past-toggle');
+    if (toggle !== null) fireEvent.press(toggle);
     for (let d = 0; d < 7; d++) expect(screen.getByTestId(`plan-day-${d}`)).toBeTruthy();
     expect(screen.getByTestId('plan-phase').props.children).toBe('Öğrenme dönemi');
     // Default availability without a daily goal: 5 × 120 + 2 × 180 dk = 16 sa.
     expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 16 sa 0 dk');
     fireEvent.press(screen.getByTestId('plan-refresh'));
     expect(screen.getByTestId('plan-week')).toBeTruthy();
+  });
+
+  it('the Plan tab starts on Thursday and reveals the earlier days in order', () => {
+    jest.setSystemTime(Date.parse('2026-10-08T09:00:00Z')); // Thursday, 12:00 Istanbul
+    renderRouter(APP_DIR, { initialUrl: '/plan' });
+    const visibleDays = () => screen.getAllByTestId(/^plan-day-[0-6]$/).map((day) => day.props.testID);
+    expect(visibleDays()).toEqual(['plan-day-3', 'plan-day-4', 'plan-day-5', 'plan-day-6']);
+    expect(within(screen.getByTestId('plan-day-3')).getByText(/^Bugün · /)).toBeTruthy();
+
+    const toggle = screen.getByTestId('plan-past-toggle');
+    expect(within(toggle).getByText('Geçen 3 günü göster')).toBeTruthy();
+    fireEvent.press(toggle);
+    expect(visibleDays()).toEqual(Array.from({ length: 7 }, (_, day) => `plan-day-${day}`));
+    expect(screen.getByText('Geçen günleri gizle')).toBeTruthy();
   });
 
   it.each([

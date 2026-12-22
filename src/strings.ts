@@ -515,6 +515,8 @@ export const tr = {
     awayCredit: 'Çalışıyordum, süreye ekle',
     awayDismiss: 'Tamam, mola kalsın',
     lessThanMinute: '1 dakikadan az',
+    /** The same in the 40 pt figure, where the words do not fit; VoiceOver reads `lessThanMinute`. */
+    lessThanMinuteShort: '<1 dk',
     saved: (duration: string) => `Kaydedildi: ${duration}`,
     topics: 'Konular',
     addManual: 'Elle ekle',
@@ -562,6 +564,7 @@ export const tr = {
       overlap: 'Bu saatlerde başka bir çalışma kaydın var.',
     } satisfies Record<ManualEntryError, string>,
     recent: 'Son elle eklediklerin',
+    showAll: 'Tümünü göster',
     empty: 'Henüz elle eklenmiş süre yok.',
     deleteConfirm: 'Bu kayıt silinsin mi?',
     /** `4 Ekim 2026 · 14:30` */
@@ -689,8 +692,12 @@ export const tr = {
     availabilityA11y: (day: string) => `${day} müsait süre`,
     refresh: 'Planı yenile',
     refreshed: 'Plan yenilendi',
-    rest: 'Bugün dinlenme günü: planında bugün için çalışma yok. Yine de çalışmak istersen aşağıdan bir ders seçebilirsin.',
+    rest: 'Bugün dinlenme günü: planında bugün için çalışma yok. Yine de çalışmak istersen bir ders seçip başlayabilirsin.',
     restDay: 'Dinlenme günü',
+    /** The card of today in the week list. */
+    todayTitle: (day: string) => `Bugün · ${day}`,
+    pastShow: (n: number) => `Geçen ${n} günü göster`,
+    pastHide: 'Geçen günleri gizle',
     /** One block: `Matematik · 45 dk`. */
     blockTitle: (subject: string, minutes: number) => `${subject} · ${minutes} dk`,
     /** The block's second line: topic (if any) and why it is in the plan. */
@@ -773,7 +780,25 @@ export const tr = {
     /** A topic name with its paper where TYT and AYT share the name: `AYT Fonksiyonlar`. */
     withPaper: (topic: string, paper: string | null) => (paper === null ? topic : `${paper} ${topic}`),
     noTime: 'Henüz süre yok',
+    /** Quick marking: one tap per topic, for a student who starts with many topics already finished. */
+    quickMark: 'Hızlı işaretle',
+    quickHint: 'Bitirdiğin konulara dokun. Yanlış dokunduysan bir daha dokun, işaret kalkar.',
+    markEarlier: (n: number) => `Önceki ${n} konuyu da bitti say`,
+    earlierMarked: (n: number) => `Önceki ${n} konu da bitti sayıldı.`,
+    earlierUndo: 'Geri al',
     unsupported: 'Konu listeleri YKS, LGS ve KPSS için var.',
+  },
+
+  /** Spaced review ("tekrar kuyruğu"): the card on Konular and the line on a topic's page. */
+  reviewQueue: {
+    title: (n: number) => `Bugün tekrar: ${n} konu`,
+    body: 'Tekrar lazım dediğin ve son denemelerde kaçırdığın konular 1, 3, 7 ve 14 gün arayla geri gelir.',
+    /** `2. tekrar · denemede kaçtı` */
+    line: (step: number, reason: 'marked' | 'missed') =>
+      `${step + 1}. tekrar · ${reason === 'marked' ? 'tekrar lazım' : 'denemede kaçtı'}`,
+    showAll: (n: number) => `Hepsini göster (${n})`,
+    next: 'Sonraki tekrar',
+    today: 'Bugün',
   },
 
   history: {
@@ -848,6 +873,9 @@ export const tr = {
     discardEdit: 'Değişikliklerin kaydedilmeyecek. Çıkılsın mı?',
     discardLeave: 'Kaydetmeden çık',
     discardStay: 'Düzenlemeye dön',
+    /** Under the paper chips while another paper has typed counts too. */
+    onlyShownSaved: (shown: string, others: string) =>
+      `Kaydet yalnız ${shown} sayılarını kaydeder. ${others} için yazdıkların kaydedilmez.`,
     deleteConfirm: 'Bu deneme silinsin mi?',
     notFound: 'Deneme bulunamadı.',
     /** How the net is computed on this paper (4 for YKS/KPSS, 3 for LGS). */
@@ -930,6 +958,8 @@ export const tr = {
   },
 
   analysis: {
+    /** Leaving with marks that are not saved (the buttons are the exam form's). */
+    discardQuestion: 'İşaretlediğin konular kaydedilmedi. Çıkarsan silinir.',
     title: 'Deneme analizi',
     pendingTitle: (n: number) => `Analizi bekleyen ${n} deneme var`,
     pendingBody: 'Kitapçık gelince yanlış ve boş soruların konularını işaretle; neti zaten kaydettin.',
@@ -957,6 +987,10 @@ export const tr = {
     /** Read out after a tap (`topicA11y`); `allTagged` follows when it tagged the last one of its kind. */
     tappedA11y: (topic: string, allTagged: string | null) => (allTagged === null ? topic : `${topic}. ${allTagged}`),
     topicHint: (kind: MarkKind) => (kind === 'wrong' ? '1 yanlış ekler' : '1 boş ekler'),
+    /** Lessons fold; the open one ends with a button to the next lesson. */
+    sectionA11y: (section: string, summary: string, open: boolean) =>
+      `${section}, ${summary}. ${open ? 'Açık' : 'Kapalı'}`,
+    nextSection: (section: string) => `Sıradaki ders: ${section}`,
     /** The steppers (to lower a count) are folded away under this button. */
     detailsShow: 'Ayrıntı',
     detailsHide: 'Ayrıntıyı gizle',
@@ -1446,6 +1480,8 @@ export const tr = {
     deleteAllServerFailed:
       'Sunucudaki grup hesabın silinemedi, bu yüzden cihazdaki veriler de silinmedi. İnternet bağlantını kontrol edip yeniden dene. İstersen yalnız bu cihazdakileri silebilirsin: sunucudaki grup hesabın o zaman 6 ay kullanılmayınca kendiliğinden silinir.',
     deleteAllLocalOnly: 'Yalnız bu cihazdan sil',
+    /** The data on this device could not be deleted (storage error). */
+    deleteAllFailed: 'Silme tamamlanamadı. Uygulamayı kapatıp aç, sonra yeniden dene.',
     about: 'Hakkında',
     version: 'Sürüm',
     build: 'Derleme',
@@ -1510,6 +1546,7 @@ export const tr = {
       'Toplam net',
       'Analiz tamam',
     ],
+    examId: 'Deneme kimliği',
     sourceTimer: 'sayaç',
     sourceManual: 'elle',
     yes: 'evet',
@@ -1587,7 +1624,7 @@ export const tr = {
     examsBody: 'Bir deneme çözdükten sonra “Deneme ekle” ile doğru ve yanlışlarını gir; netin hemen hesaplanır, grafikler burada oluşur.',
     /** Exam type "Diğer": no form, so no "Deneme ekle" to point at (the note above says why). */
     examsBodyNoForm: 'Denemelerin ve grafiklerin, deneme formu olan bir sınav türünde burada görünür.',
-    topicsBody: 'Bir konuyu bitirdiğinde “Bitti”, yeniden bakman gerekiyorsa “Tekrar lazım” de. Sayaçta konu seçersen süresi de burada toplanır.',
+    topicsBody: 'Bir konuyu bitirdiğinde “Bitti”, yeniden bakman gerekiyorsa “Tekrar lazım” de. Çoğunu bitirdiysen “Hızlı işaretle”yi aç. Sayaçta konu seçersen süresi de burada toplanır.',
     weeklyTitle: 'Bu hafta kayıtlı çalışma yok',
     weeklyBody: 'Haftanın her günü (Pazartesi–Pazar) çalıştığın süre burada toplanır. Önceki haftalara oklarla bakabilirsin.',
     startTimer: 'Sayaca git',
@@ -1827,7 +1864,7 @@ export const tr = {
       paragraphs: (targetWindow: number, missedWindow: number) => [
         'Deneme analizi iki adımlı: önce netini kaydedersin, kitapçık ya da cevap anahtarı gelince yanlış ve boş soruların hangi konulardan olduğunu işaretlersin. Her derste Yanlış ya da Boş’u seçip konuya dokunursun; her dokunuş 1 ekler. Hepsini işaretlemek zorunda değilsin.',
         `İşaretledikçe “En çok yanlış yaptığın 5 konu” listesi oluşur; liste konu işaretlediğin son ${missedWindow} denemeye bakar, daha eski denemelerdeki yanlışlar sayılmaz. Oradan bir konuya “Tekrar lazım” diyebilir, “Çalış” ile o konuda sayacı başlatabilirsin; altında o denemeden beri o konuya ne kadar çalıştığın yazar.`,
-        'Konular ekranında bitirdiğin konuyu “Bitti”, yeniden bakman gerekeni “Tekrar lazım” diye işaretlersin. Sayaçta konu seçersen o konuya ayırdığın süre de orada toplanır.',
+        'Konular ekranında bitirdiğin konuyu “Bitti”, yeniden bakman gerekeni “Tekrar lazım” diye işaretlersin; “Hızlı işaretle” ile bir konuya ve ondan öncekilere birkaç dokunuşta “Bitti” dersin. “Tekrar lazım” dediğin ve denemede kaçırdığın konular 1, 3, 7 ve 14 gün arayla “Bugün tekrar” kartında karşına çıkar. Sayaçta konu seçersen o konuya ayırdığın süre de orada toplanır.',
         `Bir ders için hedef net koyarsan son ${targetWindow} denemenin ortalamasıyla kıyaslanır.`,
       ],
     },

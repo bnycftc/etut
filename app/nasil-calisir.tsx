@@ -16,6 +16,7 @@ import { DEFAULT_POMODORO } from '@/domain/pomodoro';
 import { GOAL_MAX_MINUTES, GOAL_MIN_MINUTES } from '@/domain/streak';
 import { AWAY_COUNT_MAX_MS, BACKGROUND_TOLERANCE_MS, LONG_SESSION_MS } from '@/domain/timer';
 import { tr } from '@/strings';
+import { backOrReplace } from '@/ui/back-or-replace';
 import { Button, Card, Label } from '@/ui/components';
 import { type GuideSection, isGuideSection } from '@/ui/info-link';
 import { space, usePalette } from '@/ui/theme';
@@ -168,7 +169,7 @@ export default function GuideScreen() {
           {node}
         </View>
       ))}
-      <Button testID="guide-close" kind="secondary" title={g.close} onPress={() => router.back()} />
+      <Button testID="guide-close" kind="secondary" title={g.close} onPress={() => backOrReplace()} />
     </ScrollView>
   );
 }

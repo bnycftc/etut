@@ -1,10 +1,9 @@
-import { router } from 'expo-router';
-
 import { istanbulDayKey } from '@/domain/istanbul-day';
-import { goalFromTomorrow, goalOfDay } from '@/domain/streak';
+import { goalBeforeChange, goalFromTomorrow } from '@/domain/streak';
 import { useAppState, useStored } from '@/state/app-state';
 import { studiedToday } from '@/state/study-stats';
 import { loadDailyGoal, loadDailyGoalHistory, storeDailyGoal } from '@/storage/kv';
+import { backOrReplace } from '@/ui/back-or-replace';
 import { GoalSheet } from '@/ui/goal-sheet';
 
 /** The daily goal sheet of the timer screen (a form sheet, `app/_layout.tsx`). */
@@ -18,7 +17,7 @@ export default function GoalSheetScreen() {
     const today = istanbulDayKey(now);
     // A raise over today's goal waits for tomorrow once today's goal is met (V-03): only then is
     // today's study time needed, so other changes read no sessions.
-    const todayGoal = goal === null ? null : goalOfDay(goalHistory, goal, today)(today);
+    const todayGoal = goalBeforeChange(goalHistory, goal, today);
     const raise = minutes !== null && todayGoal !== null && minutes > todayGoal;
     storeDailyGoal(minutes, today, raise ? studiedToday(active, now) : 0);
     notifyDataChanged('settings');
@@ -28,7 +27,7 @@ export default function GoalSheetScreen() {
       goal={goal}
       startsTomorrow={goalFromTomorrow(goalHistory, istanbulDayKey(Date.now())) !== null}
       onChange={setGoal}
-      onClose={() => router.back()}
+      onClose={() => backOrReplace()}
     />
   );
 }

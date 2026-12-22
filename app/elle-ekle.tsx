@@ -74,7 +74,12 @@ export default function ManualEntryScreen() {
   const [attempt, setAttempt] = useState(0);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
-  const recent = useStored(String(dataVersions.sessions), () => recentManualSessions(RECENT_LIMIT));
+  const [showAll, setShowAll] = useState(false);
+  // One more than shown tells whether there are older ones; -1 is SQLite's "no limit".
+  const manual = useStored(`${dataVersions.sessions}|${showAll}`, () =>
+    recentManualSessions(showAll ? -1 : RECENT_LIMIT + 1),
+  );
+  const recent = showAll ? manual : manual.slice(0, RECENT_LIMIT);
   // Sessions an "Az önce bitti" entry could run into: the days it may start on, up to the end of today.
   const nearby = useStored(`${dataVersions.sessions}|${today}`, () =>
     sessionsOverlapping(dayStartMs(earliestManualDay(now)), dayStartMs(today) + DAY_MS),
@@ -357,6 +362,14 @@ export default function ManualEntryScreen() {
           </Card>
         );
       })}
+      {manual.length > recent.length ? (
+        <Button
+          testID="manual-show-all"
+          kind="secondary"
+          title={tr.manual.showAll}
+          onPress={() => setShowAll(true)}
+        />
+      ) : null}
     </Screen>
   );
 }

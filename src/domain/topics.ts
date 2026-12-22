@@ -51,3 +51,17 @@ export function reviewFirst<T extends Topic>(
 export function toggleStatus(current: TopicStatus | undefined, tapped: TopicStatus): TopicStatus | null {
   return current === tapped ? null : tapped;
 }
+
+/** Topic ids before `topicId` in list order that have no mark at all ("review" is kept). */
+export function earlierUnmarked(
+  topics: readonly Topic[],
+  statuses: Readonly<Record<string, TopicStatus>>,
+  topicId: string,
+): string[] {
+  const index = topics.findIndex((t) => t.id === topicId);
+  if (index <= 0) return [];
+  return topics
+    .slice(0, index)
+    .filter((t) => !isTopicStatus(statuses[t.id]))
+    .map((t) => t.id);
+}

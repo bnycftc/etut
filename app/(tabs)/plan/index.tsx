@@ -47,6 +47,7 @@ export default function PlanScreen() {
   const examType = profile?.examType ?? 'DIGER';
   const yksArea = profile?.yksArea ?? null;
   const [refreshes, setRefreshes] = useState(0);
+  const [showPast, setShowPast] = useState(false);
   const v = dataVersions;
 
   const availability = useStored(`availability|${v.settings}`, availabilityOrDefault);
@@ -56,6 +57,9 @@ export default function PlanScreen() {
     `weekPlan|${today}|${examType}|${yksArea}|${v.sessions}|${v.exams}|${v.topics}|${v.settings}|${refreshes}`,
     () => currentWeekPlan({ examType, yksArea }, now, studied),
   );
+
+  const days = WEEKDAYS.map((weekday) => ({ weekday, day: addDays(plan.weekStart, weekday) }));
+  const pastDays = days.filter(({ day }) => day < today).length;
 
   const setDay = (day: Weekday, minutes: number) => {
     const next = { ...availability, [day]: Math.min(AVAILABILITY_MAX_MIN, Math.max(0, minutes)) };
@@ -90,15 +94,22 @@ export default function PlanScreen() {
       </Card>
 
       <Section title={tr.plan.week} testID="plan-week">
-        {WEEKDAYS.map((weekday) => {
-          const day = addDays(plan.weekStart, weekday);
+        {pastDays > 0 ? (
+          <Button
+            testID="plan-past-toggle"
+            kind="secondary"
+            title={showPast ? tr.plan.pastHide : tr.plan.pastShow(pastDays)}
+            onPress={() => setShowPast((show) => !show)}
+          />
+        ) : null}
+        {days.slice(showPast ? 0 : pastDays).map(({ weekday, day }) => {
           const blocks = plan.blocks.filter((b) => b.day === weekday);
           const minutes = blocks.reduce((sum, b) => sum + b.minutes, 0);
           return (
             <Card key={weekday} testID={`plan-day-${weekday}`}>
               <View style={styles.head}>
                 <Label variant="heading" style={styles.grow}>
-                  {dayLabel(weekday, day)}
+                  {day === today ? tr.plan.todayTitle(dayLabel(weekday, day)) : dayLabel(weekday, day)}
                 </Label>
                 <Label variant="small" testID={`plan-day-total-${weekday}`}>
                   {blocks.length === 0 ? tr.plan.restDay : formatDuration(minutes * MINUTE_MS)}

@@ -646,6 +646,32 @@ describe('backup screen on the real storage', () => {
     );
   });
 
+  it('"Değiştir" with an older file keeps the settings it does not have; "Geri al" clears the ones not set before', async () => {
+    const reminders = { ...kv.loadReminderPrefs(), daily: { enabled: true, hour: 17, minute: 30 } };
+    kv.storeKeepAwake(true);
+    kv.storeReminderPrefs(reminders);
+    kv.storeRemindersConfirmed();
+    mockSurfaces.pickText = backup();
+    renderRouter(APP_DIR, { initialUrl: '/yedek' });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('backup-import'));
+    });
+    fireEvent.press(screen.getByTestId('backup-mode-replace'));
+    fireEvent.press(screen.getByTestId('backup-confirm'));
+    fireEvent.press(screen.getByTestId('backup-replace-yes'));
+    expect(allSessions().map((s) => s.id)).toEqual(['x']);
+    expect(kv.loadStoredKeepAwake()).toBe(true);
+    expect(kv.loadStoredAwayRule()).toBeUndefined();
+    expect(kv.loadStoredReminderPrefs()).toEqual(reminders);
+    expect(kv.loadRemindersConfirmed()).toBe(true);
+
+    kv.storeAwayRule('ask');
+    fireEvent.press(screen.getByTestId('backup-undo'));
+    fireEvent.press(screen.getByTestId('backup-undo-yes'));
+    expect(kv.loadStoredKeepAwake()).toBe(true);
+    expect(kv.loadStoredAwayRule()).toBeUndefined();
+  });
+
   it('a second "Değiştir" within the window keeps the copy from before the first one', async () => {
     saveSession(session('a'), T0);
     mockSurfaces.pickText = backup();

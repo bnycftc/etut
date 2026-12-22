@@ -15,6 +15,7 @@ import {
   canUndoReplace,
   type ImportMode,
   importedProfile,
+  keepSettingsNotInFile,
   mergeBackup,
   readReplaceUndo,
   replaceUndoComplete,
@@ -65,8 +66,9 @@ import {
   storeProfile,
   storeReplaceUndo,
 } from '../storage/kv';
+import { clearPendingRestore, recoverPendingRestore, savePendingRestore } from '../storage/restore-pending';
 import { deleteSessionForUndo, saveSession } from '../storage/sessions';
-import { wipeAllData } from '../storage/wipe';
+import { recoverPendingWipe, wipeAllData } from '../storage/wipe';
 import { flushPending, isSyncActive, stopSync, syncFinishedSession, syncPresence } from '../sync/session-sync';
 import { DemoBand } from '../ui/demo-banner';
 import { ScreenTopProvider } from '../ui/screen-top';
@@ -122,6 +124,7 @@ interface AppStateValue {
   dataVersions: DataVersions;
   /** Call after writing stored data, naming every kind written (`...DATA_KINDS`: all of them). */
   notifyDataChanged: (...kinds: ChangedKinds) => void;
+  /** Throws when the data could not be deleted; the profile and the timer then stay as they are. */
   resetAll: () => void;
   /** Everything on this device as a backup file (nothing is written or sent). */
   createBackup: (appVersion: string) => BackupFile;
@@ -160,11 +163,18 @@ function recordDeclaration(birthYear: number, currentYear: number): void {
 /**
  * Writes a restore: the profile and its K-17 record first, then the settings and rows
  * (`writeBackupData`, which puts its own part back). On an error the previous profile and record
- * are written again and the error is thrown. Several database files, so not atomic if the app is
- * killed in between: the profile may then be the new one next to the old data.
+ * are written again and the error is thrown. A cold start uses the pending snapshot if the app
+ * stopped before the restore finished.
  */
-function writeImport(data: BackupData, previous: Profile | null, next: Profile | null, currentYear: number): void {
+function writeImport(
+  data: BackupData,
+  current: BackupData,
+  previous: Profile | null,
+  next: Profile | null,
+  currentYear: number,
+): void {
   const previousRecord = loadYoungestDeclaredBirthYear();
+  savePendingRestore(current, previous, previousRecord);
   try {
     if (next !== null) {
       storeProfile(next);
@@ -179,8 +189,12 @@ function writeImport(data: BackupData, previous: Profile | null, next: Profile |
     try {
       if (loadYoungestDeclaredBirthYear() !== previousRecord) storeYoungestDeclaredBirthYear(previousRecord);
     } catch {}
+    try {
+      clearPendingRestore();
+    } catch {}
     throw error;
   }
+  clearPendingRestore();
 }
 
 /**
@@ -198,6 +212,8 @@ function dropUnusedCopy(previous: ReplaceUndo | null, data: BackupData, profile:
 }
 
 function initialProfile(): Profile | null {
+  recoverPendingWipe();
+  recoverPendingRestore();
   const stored = loadProfile();
   if (stored === null) {
     // No profile (e.g. after "delete all"): only drop a record that has expired.
@@ -360,16 +376,25 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     dataVersions,
     notifyDataChanged,
     resetAll: () => {
+      const wipe = () => {
+        try {
+          wipeAllData();
+        } catch (error) {
+          // Part of it may be gone: the lists show what is left.
+          notifyDataChanged(...DATA_KINDS);
+          throw error;
+        }
+      };
       // In demo mode "delete all" deletes the example data only (storage/wipe.ts): the student's
       // own data, profile and group account stay.
       if (demo) {
-        wipeAllData();
+        wipe();
         switchedData(false);
         return;
       }
       // No heartbeat or retry may outlive the data (and the group account) it belongs to.
       stopSync();
-      wipeAllData();
+      wipe();
       lastFinish.current = null;
       activeRef.current = null;
       setActiveState(null);
@@ -397,7 +422,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         copied = true;
       }
       try {
-        return { kind: 'done', counts: importData(current, file, mode) };
+        const incoming =
+          mode === 'replace' ? { ...file, settings: keepSettingsNotInFile(current.settings, file.settings) } : file;
+        return { kind: 'done', counts: importData(current, incoming, mode) };
       } catch (error) {
         if (copied) dropUnusedCopy(undo, current, profile);
         throw error;
@@ -451,7 +478,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     // K-17: the declared age can only stay or get younger; the record follows it.
     const year = istanbulYear(Date.now());
     const next = profile === null ? null : importedProfile(profile, file.profile, mode, year);
-    writeImport(merged, profile, next, year);
+    writeImport(merged, current, profile, next, year);
     if (next !== null) setProfile(next);
     notifyDataChanged(...DATA_KINDS);
     return backupCounts(merged);

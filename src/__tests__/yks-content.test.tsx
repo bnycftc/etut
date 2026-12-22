@@ -10,9 +10,12 @@ import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 
 import type { ExamTopicMark } from '../domain/exam-analysis';
+import { addDays, istanbulDayKey } from '../domain/istanbul-day';
 import type { Profile } from '../domain/profile';
+import { REVIEW_STEPS_DAYS } from '../domain/review-queue';
 import type { ActiveSession, CompletedSession } from '../domain/timer';
 import type { TopicStatus } from '../domain/topics';
+import { formatDay } from '../ui/format';
 
 jest.setTimeout(30_000);
 
@@ -311,6 +314,31 @@ describe('Net hesapla', () => {
     });
   });
 
+  it('each paper keeps its own counts while another one is looked at', () => {
+    renderRouter(APP_DIR, { initialUrl: '/net-hesapla' });
+    fireEvent.changeText(screen.getByTestId('net-calc-correct-matematik'), '30');
+    fireEvent.press(screen.getByTestId('net-calc-kind-AYT_SAY'));
+    expect(screen.getByTestId('net-calc-correct-matematik').props.value).toBe('');
+    fireEvent.changeText(screen.getByTestId('net-calc-correct-matematik'), '12');
+    fireEvent.press(screen.getByTestId('net-calc-kind-TYT'));
+    expect(screen.getByTestId('net-calc-correct-matematik').props.value).toBe('30');
+    fireEvent.press(screen.getByTestId('net-calc-kind-AYT_SAY'));
+    expect(screen.getByTestId('net-calc-correct-matematik').props.value).toBe('12');
+    expect(text('net-calc-total')).toBe('12');
+  });
+
+  it.each(['/denemeler', '/net-hesapla'])('saving a calculator prefill opened from %s lands on the list', (from) => {
+    const view = renderRouter(APP_DIR, { initialUrl: from });
+    if (from === '/denemeler') fireEvent.press(screen.getByTestId('exams-net-calc'));
+    fireEvent.changeText(screen.getByTestId('net-calc-correct-turkce'), '20');
+    fireEvent.press(screen.getByTestId('net-calc-save'));
+    fireEvent.press(screen.getByTestId('exam-save'));
+    expect(memory.savedExams).toHaveLength(1);
+    expect(view.getPathname()).toBe('/denemeler');
+    expect(screen.queryByTestId('net-calc')).toBeNull();
+    expect(screen.queryByTestId('exam-form')).toBeNull();
+  });
+
   it('a malformed prefill opens an empty form', () => {
     renderRouter(APP_DIR, { initialUrl: '/deneme/yeni?prefill=%7Bbozuk' });
     expect(screen.getByTestId('exam-correct-matematik').props.value).toBe('');
@@ -348,6 +376,23 @@ describe('Konular and the topic detail', () => {
     renderRouter(APP_DIR, { initialUrl: `/konu/${OTHER}` });
     expect(text('topic-detail-last')).toBe('Henüz çalışılmadı');
     expect(text('topic-detail-misses')).toBe('0 yanlış · 0 boş');
+    expect(screen.queryByTestId('topic-detail-next-review')).toBeNull();
+  });
+
+  it('a topic missed in an exam shows the next review date when it is in the future', () => {
+    const now = Date.parse('2026-10-08T09:00:00Z');
+    jest.useFakeTimers();
+    jest.setSystemTime(now);
+    try {
+      const takenOn = istanbulDayKey(now);
+      memory.marks = [
+        { examId: 'e1', topicId: TOPIC, sectionId: 'matematik', wrong: 1, blank: 0, takenOn, createdAt: now },
+      ];
+      renderRouter(APP_DIR, { initialUrl: `/konu/${TOPIC}` });
+      expect(text('topic-detail-next-review')).toBe(formatDay(addDays(takenOn, REVIEW_STEPS_DAYS[0])));
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('the mark can be changed on the detail screen', () => {

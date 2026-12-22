@@ -29,6 +29,16 @@ export function istanbulDayKey(ms: number): DayKey {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 }
 
+/** A stored instant usable as a calendar day. */
+export function calendarDayAt(ms: number): DayKey | null {
+  const day = istanbulDayKey(ms);
+  return isCalendarDay(day) ? day : null;
+}
+
+export function isCalendarDay(day: DayKey): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && addDays(day, 0) === day;
+}
+
 /** Istanbul calendar year that contains the instant `ms`. */
 export function istanbulYear(ms: number): number {
   return new Date(ms + ISTANBUL_OFFSET_MS).getUTCFullYear();

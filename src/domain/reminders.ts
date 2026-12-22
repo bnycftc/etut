@@ -22,9 +22,9 @@
  * Nothing is planned before the student has confirmed reminders once (`effectiveReminderPrefs`).
  */
 
-import { addDays, type DayKey, dayStartMs, istanbulDayKey, istanbulWeekday } from './istanbul-day';
+import { addDays, calendarDayAt, type DayKey, dayStartMs, istanbulDayKey, istanbulWeekday } from './istanbul-day';
 import { type PomodoroPhase, upcomingPhaseChanges } from './pomodoro';
-import { type ActiveSession, isPaused } from './timer';
+import { type ActiveSession, effectivePauses, isPaused, workIntervals } from './timer';
 
 const HOUR_MS = 3_600_000;
 const MIN_MS = 60_000;
@@ -152,7 +152,7 @@ export interface ReminderInput {
   now: number;
   prefs: ReminderPrefs;
   active: ActiveSession | null;
-  /** Any study time recorded today (Istanbul day), the running session included. */
+  /** Any stored study time today (Istanbul day). */
   studiedToday: boolean;
   pendingExams: PendingExam[];
 }
@@ -200,11 +200,14 @@ export function planNotifications(input: ReminderInput): PlannedNotification[] {
   if (prefs.daily.enabled) {
     const { hour, minute } = prefs.daily;
     const today = istanbulDayKey(now);
+    const todayStart = dayStartMs(today);
+    const activeStudiedToday =
+      running || (active !== null && workIntervals(active.startedAt, effectivePauses(active, now), now).some((span) => span.end > todayStart));
     // The next delivery of each weekday: from today, or from tomorrow once today's time has passed.
     const first = istanbulTime(today, hour, minute) > now ? 0 : 1;
     for (let i = first; i < first + 7; i++) {
       const day = addDays(today, i);
-      if (i === 0 && (studiedToday || active !== null)) {
+      if (i === 0 && (studiedToday || activeStudiedToday)) {
         // Today is skipped, and a repeating notification can not leave out one delivery: this
         // weekday gets single ones for the next weeks instead. The next sync (any opening of the
         // app, also later today) puts its repeating one back. Trade-off: if the app then stays
@@ -228,7 +231,9 @@ export function planNotifications(input: ReminderInput): PlannedNotification[] {
   if (prefs.examAnalysis.enabled) {
     const byDay = new Map<DayKey, number>();
     for (const exam of pendingExams) {
-      const day = addDays(istanbulDayKey(exam.createdAt), 1);
+      const createdOn = calendarDayAt(exam.createdAt);
+      if (createdOn === null) continue;
+      const day = addDays(createdOn, 1);
       if (istanbulTime(day, EXAM_REMINDER_HOUR, 0) > now) byDay.set(day, (byDay.get(day) ?? 0) + 1);
     }
     for (const [day, count] of byDay) {

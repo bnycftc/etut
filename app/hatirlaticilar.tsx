@@ -19,9 +19,10 @@ export default function RemindersScreen() {
   const { dataVersions, notifyDataChanged } = useAppState();
   const stored = useStored(`reminders|${dataVersions.settings}`, loadReminderPrefs);
   const confirmed = useStored(`reminders-confirmed|${dataVersions.settings}`, loadRemindersConfirmed);
-  // Before the first confirmation every reminder is shown (and is) off.
-  const prefs = effectiveReminderPrefs(stored, confirmed);
   const permission = useNotificationPermission();
+  const choices = effectiveReminderPrefs(stored, confirmed);
+  // Off without the system permission; `null` = not read yet (no switch may flip while it loads).
+  const prefs = effectiveReminderPrefs(choices, permission === null || permission === 'granted');
   const c = usePalette();
 
   const save = (next: ReminderPrefs) => {
@@ -31,17 +32,17 @@ export default function RemindersScreen() {
   const setEnabled = (key: ReminderKey, enabled: boolean) => {
     // Turning a reminder on goes through the explanation screen the first time (also when the
     // system permission is already granted: Android 12 and older, or after "Tüm verileri sil"),
-    // and whenever the system prompt has not been answered (`null` = not known yet: explain first).
-    if (enabled && (!confirmed || permission === 'undetermined' || permission === null)) {
+    // or when the app lacks system permission.
+    if (enabled && (!confirmed || permission !== 'granted')) {
       router.push({ pathname: '/bildirim-izni', params: { enable: key } });
       return;
     }
-    save({ ...prefs, [key]: { ...prefs[key], enabled } });
+    save({ ...choices, [key]: { ...choices[key], enabled } });
   };
   const daily = prefs.daily;
   const setDaily = (hour: number, minute: number) => {
     const total = (((hour * 60 + minute) % 1440) + 1440) % 1440;
-    save({ ...prefs, daily: { ...daily, hour: Math.floor(total / 60), minute: total % 60 } });
+    save({ ...choices, daily: { ...choices.daily, hour: Math.floor(total / 60), minute: total % 60 } });
   };
 
   return (
@@ -89,8 +90,8 @@ export default function RemindersScreen() {
             testID="reminder-long-hours"
             label={tr.reminders.longSessionHours}
             value={tr.reminders.hours(prefs.longSession.hours)}
-            onMinus={() => save({ ...prefs, longSession: { ...prefs.longSession, hours: prefs.longSession.hours - 1 } })}
-            onPlus={() => save({ ...prefs, longSession: { ...prefs.longSession, hours: prefs.longSession.hours + 1 } })}
+            onMinus={() => save({ ...choices, longSession: { ...choices.longSession, hours: choices.longSession.hours - 1 } })}
+            onPlus={() => save({ ...choices, longSession: { ...choices.longSession, hours: choices.longSession.hours + 1 } })}
             minusDisabled={prefs.longSession.hours <= LONG_SESSION_HOURS.min}
             plusDisabled={prefs.longSession.hours >= LONG_SESSION_HOURS.max}
           />

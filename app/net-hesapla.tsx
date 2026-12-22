@@ -33,22 +33,22 @@ export default function NetCalculatorScreen() {
   const kinds: readonly ExamKind[] = own.length > 0 ? own : EXAM_KINDS;
   const [picked, setPicked] = useState<ExamKind>(kinds[0]);
   const kind = kinds.includes(picked) ? picked : kinds[0];
-  const [entries, setEntries] = useState<Record<string, CountEntry>>({});
+  // Counts per paper: a tap on another paper keeps them.
+  const [entriesByKind, setEntriesByKind] = useState<Partial<Record<ExamKind, Record<string, CountEntry>>>>({});
+  const entries = entriesByKind[kind] ?? {};
 
   const scores = scoresFromEntries(kind, entries);
   const errors = scores.map(validateScore);
   const hasErrors = errors.some((e) => e !== null);
   const canSave = own.includes(kind) && !hasErrors && !isEmptyExam(scores);
 
-  const chooseKind = (k: ExamKind) => {
-    if (k === kind) return;
-    setPicked(k);
-    setEntries({});
-  };
   const setEntry = (sectionId: string, field: keyof CountEntry, value: string) => {
-    setEntries((prev) => ({
+    setEntriesByKind((prev) => ({
       ...prev,
-      [sectionId]: { ...(prev[sectionId] ?? { correct: '', wrong: '' }), [field]: value },
+      [kind]: {
+        ...prev[kind],
+        [sectionId]: { ...(prev[kind]?.[sectionId] ?? { correct: '', wrong: '' }), [field]: value },
+      },
     }));
   };
 
@@ -68,7 +68,7 @@ export default function NetCalculatorScreen() {
             title={tr.examKind(k)}
             accessibilityLabel={tr.exams.choiceLabel(tr.netCalc.kind, tr.examKind(k))}
             selected={k === kind}
-            onPress={() => chooseKind(k)}
+            onPress={() => setPicked(k)}
           />
         ))}
       </ChipRow>

@@ -93,9 +93,11 @@ describe('CSV rows', () => {
       ],
       marks: [],
     };
+    const sameDay = { ...exam, id: 'e2', createdAt: 2 };
+    expect(examRows([sameDay, exam], LABELS).map((row) => row[11])).toEqual(['e', 'e', 'e2', 'e2']);
     expect(examRows([exam], LABELS)).toEqual([
-      ['2026-10-03', 'TYT', 'genel', 'Matematik', 40, 20, 8, 12, 18, 16.25, 'hayır'],
-      ['2026-10-03', 'TYT', 'genel', 'Fizik', 7, 0, 7, 0, -1.75, 16.25, 'hayır'],
+      ['2026-10-03', 'TYT', 'genel', 'Matematik', 40, 20, 8, 12, 18, 16.25, 'hayır', 'e'],
+      ['2026-10-03', 'TYT', 'genel', 'Fizik', 7, 0, 7, 0, -1.75, 16.25, 'hayır', 'e'],
     ]);
   });
 });

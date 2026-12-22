@@ -9,6 +9,7 @@ import {
   canUndoReplace,
   EMPTY_SETTINGS,
   importedProfile,
+  keepSettingsNotInFile,
   mergeBackup,
   parseBackup,
   readReplaceUndo,
@@ -17,8 +18,11 @@ import {
   replaceUndoExpired,
   serializeBackup,
 } from '../backup';
+import { buildManualSession } from '../manual-entry';
+import { DEFAULT_REMINDER_PREFS } from '../reminders';
 import type { Profile } from '../profile';
 import {
+  capStudyTime,
   type CompletedSession,
   creditAway,
   finishSession,
@@ -96,6 +100,34 @@ function parsed(text: string) {
 }
 
 describe('backup file format', () => {
+  it('derives study time from the span and the union of overlapping pauses', () => {
+    const edited = session('edited', { durationMs: 600_000, pauses: [
+      { start: T0 + 300_000, end: T0 + 900_000, kind: 'away' },
+      { start: T0 + 600_000, end: T0 + 1_200_000, kind: 'break' },
+    ] });
+    expect(parsed(fileText({ sessions: [edited] })).sessions[0].durationMs).toBe(2_700_000);
+  });
+
+  it('preserves manual and capped timer durations on import', () => {
+    const manual = buildManualSession('m', { subjectId: 'fizik', topicId: null, startMs: T0, durationMs: 600_000 });
+    const away = onAppForeground(onAppBackground(startSession('a', 'fizik', T0), T0 + 3_600_000), T0 + 7_200_000);
+    const capped = capStudyTime(finishSession(away, T0 + 13 * 3_600_000), 10 * 3_600_000);
+    expect(capped.durationMs).toBe(10 * 3_600_000);
+    expect(parsed(fileText({ sessions: [manual, capped] })).sessions).toEqual([manual, capped]);
+  });
+
+  it('round-trips optional timer and reminder choices and merges only unset choices', () => {
+    const settings: BackupData['settings'] = {
+      ...DATA.settings, keepAwake: true, awayRule: 'ask', reminders: { prefs: DEFAULT_REMINDER_PREFS, confirmed: true },
+    };
+    const file = parsed(fileText({ settings }));
+    expect(file.settings).toEqual(settings);
+    expect(readReplaceUndo(fileText({ settings }))?.file.settings).toEqual(settings);
+    const device = { ...DATA, settings: { ...DATA.settings, keepAwake: false } };
+    expect(mergeBackup(device, file, 'replace').settings).toEqual(settings);
+    expect(mergeBackup(device, file, 'merge').settings).toEqual({ ...settings, keepAwake: false });
+  });
+
   it('round-trips every record and setting', () => {
     const file = buildBackupFile(DATA, PROFILE, EXPORTED, '0.2.0');
     expect(file).toMatchObject({ format: BACKUP_FORMAT, schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: EXPORTED });
@@ -193,6 +225,7 @@ describe('backup file format', () => {
     expect(error({ exportedAt: 0 })).toBeNull();
     expect(error({ exportedAt: Date.UTC(2100, 0, 2) })).toBeNull();
     expect(error({ exportedAt: 9e15 })).toBe('invalid');
+    expect(error({ exportedAt: 8.64e15 })).toBe('invalid');
     expect(error({ exportedAt: -1 })).toBe('invalid');
   });
 
@@ -244,6 +277,15 @@ describe('backup validation', () => {
     ['more tagged wrong answers than wrong answers', { exams: [exam('e', { marks: [{ sectionId: 'matematik', topicId: 't', wrong: 7, blank: 0 }] })] }],
     ['mark on a section the exam does not have', { exams: [exam('e', { marks: [{ sectionId: 'fizik', topicId: 't', wrong: 1, blank: 0 }] })] }],
     ['branch exam without its section', { exams: [exam('e', { scope: 'brans', bransSectionId: null })] }],
+    ['topic timestamp outside the calendar', { topicProgress: [{ topicId: 't', status: 'review', updatedAt: Number.MAX_SAFE_INTEGER }] }],
+    ['exam timestamp outside the calendar', { exams: [exam('e', { createdAt: Number.MAX_SAFE_INTEGER })] }],
+    ['analysis timestamp outside the calendar', { exams: [exam('e', { analysisDoneAt: Number.MAX_SAFE_INTEGER })] }],
+    ['session timestamp outside the calendar', { sessions: [session('s', { endedAt: Number.MAX_SAFE_INTEGER })] }],
+    ['invalid keep-awake setting', { settings: { keepAwake: 'true' } }],
+    ['invalid away rule', { settings: { awayRule: 'ignore' } }],
+    ['invalid reminder time', { settings: { reminders: { confirmed: true, prefs: {
+      ...DEFAULT_REMINDER_PREFS, daily: { enabled: true, hour: 24, minute: 0 },
+    } } } }],
     ['unknown topic status', { topicProgress: [{ topicId: 't', status: 'maybe', updatedAt: 1 }] }],
     ['net target that is not a number', { settings: { netTargets: { 'TYT:fizik': '5' } } }],
     ['net target key without a section', { settings: { netTargets: { TYT: 5 } } }],
@@ -327,8 +369,8 @@ describe('backup validation', () => {
     expect(canUndoReplace(T0, T0)).toBe(true);
     expect(canUndoReplace(T0, T0 + REPLACE_UNDO_MS - 1)).toBe(true);
     expect(canUndoReplace(T0, T0 + REPLACE_UNDO_MS)).toBe(false);
-    // A clock set back before the copy: not offered (it may be from another day).
-    expect(canUndoReplace(T0, T0 - 1)).toBe(false);
+    // A clock set back before the first copy still keeps it eligible.
+    expect(canUndoReplace(T0, T0 - 1)).toBe(true);
     // Deleted only when the day is over, not for a clock that is behind.
     expect(replaceUndoExpired(T0, T0 + REPLACE_UNDO_MS)).toBe(true);
     expect(replaceUndoExpired(T0, T0 + REPLACE_UNDO_MS - 1)).toBe(false);
@@ -411,6 +453,26 @@ describe('merging a backup', () => {
 
   it('replace: exactly the file data', () => {
     expect(mergeBackup(device, DATA, 'replace')).toEqual(DATA);
+  });
+
+  it('settings an older file does not have stay as they are here; the ones it has are used', () => {
+    const reminders = { prefs: DEFAULT_REMINDER_PREFS, confirmed: true };
+    const here: BackupData['settings'] = { ...device.settings, keepAwake: true, awayRule: 'ask', reminders };
+    expect(keepSettingsNotInFile(here, DATA.settings)).toEqual({
+      ...DATA.settings,
+      keepAwake: true,
+      awayRule: 'ask',
+      reminders,
+    });
+    const full: BackupData['settings'] = {
+      ...DATA.settings,
+      keepAwake: false,
+      awayRule: 'count',
+      reminders: { ...reminders, confirmed: false },
+    };
+    expect(keepSettingsNotInFile(here, full)).toEqual(full);
+    // Not set in either: no empty keys.
+    expect(Object.keys(keepSettingsNotInFile(device.settings, DATA.settings))).toEqual(Object.keys(DATA.settings));
   });
 });
 

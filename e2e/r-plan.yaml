@@ -30,6 +30,13 @@ tags:
 - copyTextFrom:
     id: plan-week-total
 - evalScript: ${output.weekBefore = maestro.copiedText}
+- runFlow:
+    when:
+      visible:
+        id: plan-past-toggle
+    commands:
+      - tapOn:
+          id: plan-past-toggle
 # No scroll to plan-week: the section (seven day cards) is taller than the screen, so Maestro's
 # default 100 % visibility is never met ("No visible element found" every night). plan-day-0 is in it.
 - scrollUntilVisible:

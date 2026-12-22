@@ -39,3 +39,11 @@ export function setTopicStatus(topicId: string, status: TopicStatus | null, now:
     );
   }
 }
+
+/** Marks or clears several topics in one transaction. Empty list: no-op. */
+export function setTopicStatuses(topicIds: readonly string[], status: TopicStatus | null, now: number): void {
+  if (topicIds.length === 0) return;
+  getDb().withTransactionSync(() => {
+    for (const id of topicIds) setTopicStatus(id, status, now);
+  });
+}

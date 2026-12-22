@@ -20,6 +20,7 @@ import {
   frame,
   gaugeStyle,
   lineLimit,
+  minimumScaleFactor,
   monospacedDigit,
   padding,
   progressViewStyle,
@@ -94,7 +95,9 @@ export const TodayWidget = (props: TodayWidgetProps, environment: WidgetEnvironm
     );
 
   const small = (text: string | null) =>
-    text === null ? null : <Text modifiers={[font({ size: 12 }), secondary, lineLimit(1)]}>{text}</Text>;
+    text === null ? null : (
+      <Text modifiers={[font({ size: 12 }), secondary, lineLimit(1), minimumScaleFactor(0.7)]}>{text}</Text>
+    );
 
   if (accessory) {
     return (

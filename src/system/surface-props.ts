@@ -90,7 +90,7 @@ export interface TodayWidgetProps {
   goalFrom: number | null;
   goalTo: number | null;
   streakLine: string | null;
-  /** "YKS’ye 255 gün"; `null` = no exam date, passed, or not certain for this entry. */
+  /** "YKS’ye 255 gün" ("… · tahmini" for an estimated date); `null` = no exam date, passed, or not certain for this entry. */
   countdownLine: string | null;
   /** Medium widget: "Sıradaki: Matematik · Türev 45 dk"; `null` = no plan block left today. */
   nextBlockLine: string | null;
@@ -102,7 +102,7 @@ export interface CountdownWidgetProps {
   title: string;
   /** Days left (the circular Lock Screen widget); `null` = no number to show. */
   daysLeft: number | null;
-  /** "255 gün"; `null` = no number to show (`message` instead). */
+  /** "255 gün" ("… · tahmini" for an estimated date); `null` = no number to show (`message` instead). */
   daysText: string | null;
   /** Instead of the days: "Sınav tarihi ekle", "Sınav bugün", "Güncel sayı için Etüt’ü aç". */
   message: string | null;
@@ -232,11 +232,17 @@ export function todayWidgetProps(entry: WidgetEntry): TodayWidgetProps {
         ? entry.countdown.estimated === true
           ? tr.widgetCountdown.todayEstimated
           : tr.widgetCountdown.today
-        : tr.countdown.days(entry.countdown.examType, entry.countdown.daysLeft),
+        : tr.countdown.days(entry.countdown.examType, entry.countdown.daysLeft) +
+          estimatedNote(entry.countdown.estimated),
     nextBlockLine: !entry.nextBlock
       ? null
       : tr.widget.next(tr.subject(entry.nextBlock.subjectId), topicLabel(entry.nextBlock.topicId), entry.nextBlock.minutes),
   };
+}
+
+/** After the days when the exam date is a built-in estimate. */
+function estimatedNote(estimated: boolean | undefined): string {
+  return estimated === true ? ` · ${tr.countdown.estimated}` : '';
 }
 
 export function countdownWidgetProps(entry: CountdownEntry): CountdownWidgetProps {
@@ -252,9 +258,9 @@ export function countdownWidgetProps(entry: CountdownEntry): CountdownWidgetProp
   return {
     title,
     daysLeft: entry.daysLeft,
-    daysText: tr.widget.countdown(entry.daysLeft),
+    daysText: tr.widget.countdown(entry.daysLeft) + estimatedNote(entry.estimated),
     message: null,
-    inline: tr.countdown.days(entry.examType, entry.daysLeft),
+    inline: tr.countdown.days(entry.examType, entry.daysLeft) + estimatedNote(entry.estimated),
   };
 }
 

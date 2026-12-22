@@ -10,7 +10,7 @@ import { AYT_TOPICS } from '../curriculum/yks-ayt';
 import { TYT_TOPICS } from '../curriculum/yks-tyt';
 import { EXAM_KINDS, EXAM_SECTIONS } from '../net';
 import { SUBJECTS_BY_EXAM } from '../subjects';
-import { reviewFirst, toggleStatus, topicProgress } from '../topics';
+import { earlierUnmarked, reviewFirst, toggleStatus, topicProgress } from '../topics';
 
 describe('topics of a timer subject', () => {
   it('YKS sayısal physics has TYT and AYT topics; eşit ağırlık only TYT', () => {
@@ -99,6 +99,23 @@ describe('topic progress', () => {
     const four = [...topics, d];
     expect(reviewFirst(four, { c: 'review', a: 'done', d: 'review' }).map((t) => t.id)).toEqual(['c', 'd', 'a', 'b']);
     expect(reviewFirst(four, {}).map((t) => t.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('earlier unmarked topics keep list order and skip done and review topics', () => {
+    const ordered = [
+      topics[2],
+      { id: 'done', name: 'Done' },
+      topics[0],
+      { id: 'review', name: 'Review' },
+      topics[1],
+      { id: 'later', name: 'Later' },
+    ];
+    expect(earlierUnmarked(ordered, { done: 'done', review: 'review' }, 'b')).toEqual(['c', 'a']);
+  });
+
+  it('there are no earlier topics for the first topic or an unknown id', () => {
+    expect(earlierUnmarked(topics, {}, 'a')).toEqual([]);
+    expect(earlierUnmarked(topics, {}, 'missing')).toEqual([]);
   });
 
   it('tapping the active status clears it, another one switches', () => {

@@ -6,9 +6,10 @@ import { studyTargetForTopic } from '@/domain/exam-analysis';
 import { istanbulDayKey } from '@/domain/istanbul-day';
 import { recentTopicSessions, topicSource, topicStats } from '@/domain/topic-stats';
 import { toggleStatus, type TopicStatus } from '@/domain/topics';
-import { useAppState, useStored } from '@/state/app-state';
+import { useAppState, useNow, useStored } from '@/state/app-state';
 import { loadPomodoroConfig, loadTimerMode } from '@/storage/kv';
 import { listAllMarks } from '@/storage/mock-exams';
+import { loadReviewQueue } from '@/storage/review-queue';
 import { allSessions } from '@/storage/sessions';
 import { loadTopicStatuses, setTopicStatus } from '@/storage/topics';
 import { tr } from '@/strings';
@@ -24,13 +25,16 @@ export default function TopicDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const topicId = typeof id === 'string' ? id : '';
   const topic = findTopic(topicId);
+  const today = istanbulDayKey(useNow(false, 30_000));
 
   const data = useStored(`${topicId}|${dataVersions.sessions}|${dataVersions.exams}|${dataVersions.topics}`, () => {
     const sessions = allSessions();
+    const marks = listAllMarks();
     return {
-      stats: topicStats(topicId, sessions, listAllMarks()),
+      stats: topicStats(topicId, sessions, marks),
       recent: recentTopicSessions(topicId, sessions, RECENT_SESSIONS),
       status: loadTopicStatuses()[topicId] as TopicStatus | undefined,
+      review: loadReviewQueue(sessions, marks).find((item) => item.topicId === topicId) ?? null,
     };
   });
 
@@ -122,6 +126,14 @@ export default function TopicDetailScreen() {
             onPress={() => mark('review')}
           />
         </ChipRow>
+        {data.review !== null ? (
+          <Row>
+            <Label style={{ flex: 1 }}>{tr.reviewQueue.next}</Label>
+            <Label testID="topic-detail-next-review">
+              {data.review.dueOn <= today ? tr.reviewQueue.today : formatDay(data.review.dueOn)}
+            </Label>
+          </Row>
+        ) : null}
       </Card>
 
       <Card>

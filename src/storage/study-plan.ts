@@ -26,7 +26,8 @@ import {
 import { loadCustomExamDate, loadDailyGoal } from './kv';
 import { kvStore } from './kv-store';
 import { listAllMarks } from './mock-exams';
-import { sessionsOverlapping } from './sessions';
+import { loadReviewQueue } from './review-queue';
+import { allSessions, sessionsOverlapping } from './sessions';
 import { loadSubjectTargets } from './subject-targets';
 import { loadTopicMarks, loadTopicStatuses } from './topics';
 
@@ -132,7 +133,8 @@ function planInput(
   topicMarks = loadTopicMarks(),
 ): BuildWeekPlanInput {
   const examDate = resolveExamDate(profile.examType, loadCustomExamDate(profile.examType), today);
-  const missedTopics = topMissedTopics(listAllMarks(), MISSED_LIMIT).map((m) => ({
+  const examMarks = listAllMarks();
+  const missedTopics = topMissedTopics(examMarks, MISSED_LIMIT).map((m) => ({
     topicId: m.topicId,
     count: m.wrong + m.blank,
   }));
@@ -142,6 +144,15 @@ function planInput(
   const studiedTopics = Object.entries(studied.topicsBeforeToday)
     .filter(([id, endedAt]) => !(topicMarks[id]?.status === 'review' && topicMarks[id].updatedAt >= endedAt))
     .map(([id]) => id);
+  const sessions = allSessions();
+  const dueBefore = (day: DayKey, marks: typeof topicMarks) =>
+    Object.fromEntries(
+      loadReviewQueue(
+        sessions.filter((s) => s.startedAt < dayStartMs(day)),
+        examMarks,
+        marks,
+      ).map((item) => [item.topicId, item.dueOn]),
+    );
   return {
     examType: profile.examType,
     yksArea: profile.yksArea,
@@ -156,6 +167,8 @@ function planInput(
     subjectTargets: loadSubjectTargets(),
     studiedThisWeekBySubject: studied.beforeToday,
     studiedTopics: new Set(studiedTopics),
+    reviewDue: dueBefore(today, topicMarks),
+    mondayReviewDue: dueBefore(weekStart, Object.fromEntries(mondayMarks)),
   };
 }
 

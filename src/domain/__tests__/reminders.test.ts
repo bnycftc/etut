@@ -201,6 +201,15 @@ describe('daily reminder', () => {
     return out;
   }
 
+  it('keeps today scheduled when the timer was paused yesterday, and skips it for study after midnight', () => {
+    const midnight = dayStartMs(TODAY);
+    const started = startSession('overnight', 'fizik', midnight - HOUR);
+    const pausedYesterday = pauseSession(started, midnight - MIN);
+    const pausedToday = pauseSession(started, midnight + MIN);
+    expect(deliveries(planNotifications(input({ prefs, active: pausedYesterday })), 1).get(TODAY)).toBe(1);
+    expect(deliveries(planNotifications(input({ prefs, active: pausedToday })), 1).has(TODAY)).toBe(false);
+  });
+
   it('one repeating reminder per weekday at the chosen Istanbul time, the first today', () => {
     const plan = planNotifications(input({ prefs }));
     expect(plan[0]).toEqual({ id: 'etut:daily:weekly:6', at: evening(TODAY), kind: 'daily', repeats: 'weekly' });
@@ -284,6 +293,10 @@ describe('exam analysis reminder', () => {
     expect(
       planNotifications(input({ prefs, now: nextDayAt + MIN, pendingExams: [{ id: 'e1', createdAt: NOW }] })),
     ).toEqual([]);
+  });
+
+  it('skips an exam with an invalid stored timestamp', () => {
+    expect(planNotifications(input({ prefs, pendingExams: [{ id: 'bad', createdAt: Number.MAX_SAFE_INTEGER }] }))).toEqual([]);
   });
 
   it('can be turned off', () => {

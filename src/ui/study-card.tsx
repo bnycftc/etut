@@ -46,6 +46,30 @@ function goalShare(card: StudyCard): number | null {
   return null;
 }
 
+function studyCardText(card: StudyCard) {
+  const period = card.period === 'day' ? tr.share.cardDay : tr.share.cardWeek;
+  const range =
+    card.period === 'day' ? formatDay(card.from) : tr.weekly.range(formatDay(card.from), formatDay(card.to));
+  const stats: string[] = [];
+  if (card.streakDays !== null) stats.push(tr.share.streak(card.streakDays));
+  if (card.goalPercent !== null) stats.push(tr.share.goalDay(card.goalPercent));
+  if (card.goalDays !== null) stats.push(tr.share.goalWeek(card.goalDays));
+  if (card.activeDays !== null) stats.push(tr.share.activeDays(card.activeDays));
+  const total = formatDuration(card.totalMs);
+  const rows = card.rows.map((r) => ({
+    ...r,
+    label: r.subjectId === null ? tr.share.otherSubjects : tr.subject(r.subjectId),
+    value: `${formatDuration(r.ms)} · %${r.percent}`,
+  }));
+  return { period, range, stats, total, rows };
+}
+
+export function studyCardLabel(card: StudyCard): string {
+  const { period, range, stats, total, rows } = studyCardText(card);
+  const subjects = rows.length === 0 ? [tr.share.noStudy] : rows.map((r) => [r.label, r.value].join(', '));
+  return [period, range, tr.share.total, total, tr.share.subjects, ...subjects, ...stats].join(', ');
+}
+
 /**
  * The shareable 9:16 study card. Study numbers only (no name, age, school, exam type, no link
  * or code; K-09) and the "Etüt" brand. Halka style: the soft brand tint around white panels, the
@@ -63,15 +87,7 @@ export const StudyCardView = forwardRef<View, { card: StudyCard; scheme: CardSch
       color,
       fontWeight: weight,
     });
-    const period = card.period === 'day' ? tr.share.cardDay : tr.share.cardWeek;
-    const range =
-      card.period === 'day' ? formatDay(card.from) : tr.weekly.range(formatDay(card.from), formatDay(card.to));
-    const stats: string[] = [];
-    if (card.streakDays !== null) stats.push(tr.share.streak(card.streakDays));
-    if (card.goalPercent !== null) stats.push(tr.share.goalDay(card.goalPercent));
-    if (card.goalDays !== null) stats.push(tr.share.goalWeek(card.goalDays));
-    if (card.activeDays !== null) stats.push(tr.share.activeDays(card.activeDays));
-    const total = formatDuration(card.totalMs);
+    const { period, range, stats, total, rows } = studyCardText(card);
     const totalLine = totalParts(total);
     const totalSize = TOTAL_SIZE * totalLine.scale;
     const goal = goalShare(card);
@@ -129,19 +145,19 @@ export const StudyCardView = forwardRef<View, { card: StudyCard; scheme: CardSch
           <Text allowFontScaling={false} style={t(14, p.textMuted)}>
             {tr.share.subjects}
           </Text>
-          {card.rows.length === 0 ? (
+          {rows.length === 0 ? (
             <Text allowFontScaling={false} style={t(15, p.text)}>
               {tr.share.noStudy}
             </Text>
           ) : null}
-          {card.rows.map((r) => (
+          {rows.map((r) => (
             <View key={r.subjectId ?? 'rest'} style={{ gap: 5 * u }}>
               <View style={[styles.row, { justifyContent: 'space-between' }]}>
                 <Text allowFontScaling={false} style={[t(15, p.text, '600'), { flex: 1 }]} numberOfLines={1}>
-                  {r.subjectId === null ? tr.share.otherSubjects : tr.subject(r.subjectId)}
+                  {r.label}
                 </Text>
                 <Text allowFontScaling={false} style={t(14, p.textMuted)}>
-                  {formatDuration(r.ms)} · %{r.percent}
+                  {r.value}
                 </Text>
               </View>
               {/* The subject's own colour on the panel (≥ 3:1); the rest of the subjects muted. */}

@@ -63,8 +63,9 @@ export function loadProfile(): Profile | null {
   return isProfile(value) ? value : null;
 }
 
-export function storeProfile(profile: Profile): void {
-  Storage.setItemSync(KEYS.profile, JSON.stringify(profile));
+export function storeProfile(profile: Profile | null): void {
+  if (profile === null) Storage.removeItemSync(KEYS.profile);
+  else Storage.setItemSync(KEYS.profile, JSON.stringify(profile));
 }
 
 export function loadActiveSession(): ActiveSession | null {
@@ -215,7 +216,12 @@ export function clearTipsSeen(): void {
 }
 
 export function loadReminderPrefs(): ReminderPrefs {
-  return normalizeReminderPrefs(readJson(KEYS.reminderPrefs, kvStore()));
+  return loadStoredReminderPrefs() ?? normalizeReminderPrefs(null);
+}
+
+export function loadStoredReminderPrefs(): ReminderPrefs | undefined {
+  const value = readJson(KEYS.reminderPrefs, kvStore());
+  return value === null ? undefined : normalizeReminderPrefs(value);
 }
 
 export function storeReminderPrefs(prefs: ReminderPrefs): void {
@@ -232,6 +238,13 @@ export function loadRemindersConfirmed(): boolean {
 
 export function storeRemindersConfirmed(): void {
   kvStore().setItemSync(KEYS.remindersConfirmed, 'true');
+}
+
+export function restoreReminders(prefs: ReminderPrefs | undefined, confirmed: boolean): void {
+  if (prefs === undefined) kvStore().removeItemSync(KEYS.reminderPrefs);
+  else storeReminderPrefs(prefs);
+  if (confirmed) storeRemindersConfirmed();
+  else kvStore().removeItemSync(KEYS.remindersConfirmed);
 }
 
 /** The Live Activity the app last started (iOS); `null` = none. */
@@ -256,21 +269,37 @@ export function storeLiveActivityRecord(record: LiveActivityRecord | null): void
  * 'count' does not turn a locked phone into a break); an explicit choice is kept.
  */
 export function loadKeepAwake(): boolean {
-  return Storage.getItemSync(KEYS.keepAwake) === '1';
+  return loadStoredKeepAwake() ?? false;
+}
+
+export function loadStoredKeepAwake(): boolean | undefined {
+  const stored = kvStore().getItemSync(KEYS.keepAwake);
+  return stored === '1' ? true : stored === '0' ? false : undefined;
 }
 
 export function storeKeepAwake(on: boolean): void {
-  Storage.setItemSync(KEYS.keepAwake, on ? '1' : '0');
+  kvStore().setItemSync(KEYS.keepAwake, on ? '1' : '0');
 }
 
 /** What leaving the app while the timer runs means: the student's choice, else `DEFAULT_AWAY_RULE`. */
 export function loadAwayRule(): AwayRule {
-  const stored = Storage.getItemSync(KEYS.awayRule);
-  return stored === 'ask' || stored === 'count' ? stored : DEFAULT_AWAY_RULE;
+  return loadStoredAwayRule() ?? DEFAULT_AWAY_RULE;
+}
+
+export function loadStoredAwayRule(): AwayRule | undefined {
+  const stored = kvStore().getItemSync(KEYS.awayRule);
+  return stored === 'ask' || stored === 'count' ? stored : undefined;
 }
 
 export function storeAwayRule(rule: AwayRule): void {
-  Storage.setItemSync(KEYS.awayRule, rule);
+  kvStore().setItemSync(KEYS.awayRule, rule);
+}
+
+export function restoreTimerSafety(keepAwake: boolean | undefined, awayRule: AwayRule | undefined): void {
+  if (keepAwake === undefined) kvStore().removeItemSync(KEYS.keepAwake);
+  else storeKeepAwake(keepAwake);
+  if (awayRule === undefined) kvStore().removeItemSync(KEYS.awayRule);
+  else storeAwayRule(awayRule);
 }
 
 /** Copy of this device's data taken right before a "Değiştir" restore (for "Geri al"). */
