@@ -681,8 +681,8 @@ export const tr = {
     phaseLearn: 'Öğrenme dönemi',
     phaseMixed: 'Karışık dönem',
     phaseReview: 'Tekrar dönemi',
-    /** Days left to the exam, counted from the week's Monday; `null` = no date. */
-    daysLeft: (n: number) => (n < 0 ? 'Sınav tarihi geçti' : n === 0 ? 'Sınav bu hafta' : `Sınava ${n} gün`),
+    /** Days left to the exam from today (0 on every exam day), as on the timer screen. */
+    daysLeft: (n: number) => (n < 0 ? 'Sınav tarihi geçti' : n === 0 ? 'Sınav günü bugün' : `Sınava ${n} gün`),
     availability: 'Müsait olduğun süre',
     availabilityInfo: 'Her gün çalışabileceğin süreyi seç; plan bu sürelere göre kurulur. 25 dakikanın altındaki gün dinlenme günü olur.',
     availabilityValue: (minutes: number) => (minutes === 0 ? 'Dinlenme' : `${minutes} dk`),

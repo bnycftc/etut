@@ -32,6 +32,7 @@ function planInput(
     yksArea,
     examDay: addDays(WEEK_START, 100),
     weekStart: WEEK_START,
+    today: WEEK_START,
     availability: AVAILABILITY,
     topicMarks: {},
     missedTopics: [],
@@ -117,6 +118,45 @@ describe('buildWeekPlan', () => {
     const firstNext = mathBlocks.findIndex((block) => block.reason === 'next');
     expect(firstReview).toBeGreaterThanOrEqual(0);
     expect(firstNext).toBeGreaterThan(firstReview);
+  });
+
+  it('counts the exam from today with the home screen rule, not from Monday', () => {
+    const at = (today: string) =>
+      buildWeekPlan(planInput('YKS', 'sayisal', { examDay: '2027-06-19', examDays: 2, weekStart: '2027-06-14', today }));
+    expect(at('2027-06-14').daysLeft).toBe(5);
+    expect(at('2027-06-18').daysLeft).toBe(1);
+    expect(at('2027-06-19').daysLeft).toBe(0);
+    expect(at('2027-06-20').daysLeft).toBe(0);
+  });
+
+  it('the phase follows today; past days keep the phase of their Monday', () => {
+    // 60 days left on Tuesday (mixed), 59 on Wednesday (review).
+    const input = planInput('YKS', 'sayisal', { examDay: addDays(WEEK_START, 61) });
+    const at = (n: number) => buildWeekPlan({ ...input, today: addDays(WEEK_START, n) });
+    expect([0, 1, 2].map((n) => at(n).phase)).toEqual(['mixed', 'mixed', 'review']);
+    expect(at(1).blocks.some((block) => block.reason === 'exam-day')).toBe(false);
+    expect(at(2).blocks.filter((block) => block.reason === 'exam-day').map((block) => block.day)).toEqual([5]);
+  });
+
+  it('a midweek exam: no exam-day block after it, and no topics once it has passed', () => {
+    const input = planInput('YKS', 'sayisal', { examDay: addDays(WEEK_START, 2) }); // Wednesday
+    const monday = buildWeekPlan(input);
+    expect(monday.daysLeft).toBe(2);
+    expect(monday.blocks.some((block) => block.reason === 'exam-day')).toBe(false);
+
+    const thursday = buildWeekPlan({ ...input, today: addDays(WEEK_START, 3) });
+    expect(thursday.daysLeft).toBe(-1);
+    expect(thursday.blocks.filter((b) => b.day < 3)).toEqual(monday.blocks.filter((b) => b.day < 3));
+    const ahead = thursday.blocks.filter((b) => b.day >= 3);
+    expect(ahead.length).toBeGreaterThan(0);
+    expect(ahead.every((b) => b.topicId === null && b.reason === 'balance')).toBe(true);
+    expect(thursday.totalMinutes).toBe(monday.totalMinutes);
+  });
+
+  it('no mock-exam block on the real exam day (YKS starts on a Saturday)', () => {
+    const plan = buildWeekPlan(planInput('YKS', 'sayisal', { examDay: '2027-06-19', examDays: 2, weekStart: '2027-06-14', today: '2027-06-14' }));
+    expect(plan.phase).toBe('review');
+    expect(plan.blocks.some((block) => block.reason === 'exam-day')).toBe(false);
   });
 
   it('DIGER has no curriculum, so every block is a subject-only balance block', () => {

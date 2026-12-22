@@ -6,8 +6,8 @@
  */
 
 import { topicsForSubject } from '../../domain/curriculum';
-import { dayStartMs } from '../../domain/istanbul-day';
-import { buildWeekPlan, defaultAvailability } from '../../domain/study-plan';
+import { addDays, dayStartMs } from '../../domain/istanbul-day';
+import { buildWeekPlan, defaultAvailability, type PlanBlock, type WeekPlan } from '../../domain/study-plan';
 import type { CompletedSession } from '../../domain/timer';
 import type { TimedTopicStatus } from '../../domain/topics';
 import { sessionsOverlapping } from '../sessions';
@@ -140,6 +140,7 @@ describe('plan from the stored data', () => {
     const studied = studiedThisWeek('2026-11-04');
     expect(studied).toEqual({
       beforeToday: { matematik: 120 },
+      topicsBeforeToday: {},
       today: new Map([['fizik', new Map([[null, 600 * 60_000]])]]),
     });
 
@@ -149,6 +150,7 @@ describe('plan from the stored data', () => {
       yksArea: 'sayisal',
       examDay: plan.daysLeft === null ? null : null,
       weekStart: '2026-11-02',
+      today: '2026-11-04',
       availability: { ...AVAILABILITY },
       topicMarks: {},
       missedTopics: [],
@@ -171,6 +173,10 @@ describe('plan from the stored data', () => {
     const studied = studiedThisWeek(today);
     expect(studied).toEqual({
       beforeToday: { matematik: 3 },
+      topicsBeforeToday: {
+        [A]: dayStartMs('2026-11-02') + 10 * 3_600_000 + 90_000,
+        [B]: dayStartMs('2026-11-03') + 10 * 3_600_000 + 90_000,
+      },
       today: new Map([['matematik', new Map([[A, 24.5 * 60_000], [null, 30_000], [B, 15 * 60_000]])]]),
     });
     expect(sessionsOverlapping).toHaveBeenCalledTimes(1);
@@ -195,6 +201,125 @@ describe('plan from the stored data', () => {
     expect(after.blocks.map((b) => [b.subjectId, b.topicId])).toEqual(first.blocks.map((b) => [b.subjectId, b.topicId]));
     expect(after.blocks[0].done).toBe(true);
     expect(after.done).toBeGreaterThan(0);
+  });
+});
+
+describe('the plan through the week', () => {
+  const MONDAY = '2026-11-02';
+  const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+  const noon = (n: number) => dayStartMs(addDays(MONDAY, n)) + 12 * 3_600_000;
+  const planOn = (n: number) => currentWeekPlan(YKS, noon(n));
+  /** Study these blocks on their own days, `share` of each, with or without their topic. */
+  const study = (blocks: readonly PlanBlock[], withTopic: boolean, share = 1) => {
+    for (const [i, b] of blocks.entries()) {
+      mockData.sessions.push(
+        session(`${b.day}-${i}`, b.subjectId, addDays(MONDAY, b.day), b.minutes * share, withTopic ? b.topicId : null),
+      );
+    }
+  };
+  const onDay = (plan: WeekPlan, n: number) => plan.blocks.filter((b) => b.day === n);
+  const from = (plan: WeekPlan, n: number) => plan.blocks.filter((b) => b.day >= n);
+  const subjects = (blocks: readonly PlanBlock[]) => blocks.map((b) => [b.day, b.subjectId, b.minutes]);
+
+  beforeEach(() => {
+    saveAvailability({ 0: 120, 1: 120, 2: 120, 3: 120, 4: 120, 5: 120, 6: 120 });
+  });
+
+  it('Monday: the plan of an unstudied week', () => {
+    expect(planOn(0).blocks.map((b) => b.subjectId)).toEqual([
+      'matematik', 'geometri', 'matematik', 'geometri', 'matematik', 'geometri', 'turkce', 'fizik',
+      'matematik', 'geometri', 'kimya', 'turkce', 'biyoloji', 'tarih',
+    ]);
+  });
+
+  it('following the plan with its topics never changes it', () => {
+    const monday = planOn(0);
+    for (const n of DAYS) {
+      const plan = planOn(n);
+      expect(plan.blocks).toEqual(monday.blocks);
+      study(onDay(plan, n), true);
+    }
+  });
+
+  it('following it and marking every studied topic Bitti never changes it either', () => {
+    const monday = planOn(0);
+    for (const n of DAYS) {
+      const plan = planOn(n);
+      expect(plan.blocks).toEqual(monday.blocks);
+      study(onDay(plan, n), true);
+      for (const b of onDay(plan, n)) mockData.marks[b.topicId!] = { status: 'done', updatedAt: noon(n) };
+    }
+  });
+
+  it('following it without topics keeps the subjects of every day', () => {
+    const monday = planOn(0);
+    for (const n of DAYS) {
+      const plan = planOn(n);
+      expect(subjects(plan.blocks)).toEqual(subjects(monday.blocks));
+      study(onDay(plan, n), false);
+    }
+  });
+
+  it('without any study the missed blocks come today, past days stay and the total holds', () => {
+    const monday = planOn(0);
+    for (const n of DAYS) {
+      const plan = planOn(n);
+      expect(plan.totalMinutes).toBe(840);
+      expect(plan.blocks.filter((b) => b.day < n)).toEqual(monday.blocks.filter((b) => b.day < n));
+      // Nothing was done: the week starts over from today, topics included.
+      expect(from(plan, n).map((b) => [b.subjectId, b.topicId])).toEqual(
+        monday.blocks.slice(0, (7 - n) * 2).map((b) => [b.subjectId, b.topicId]),
+      );
+    }
+  });
+
+  it('half the study: the total holds and the subjects behind the most come first', () => {
+    const monday = planOn(0);
+    for (const n of [0, 1, 2]) study(onDay(monday, n), true, 0.5);
+    const plan = planOn(3);
+    expect(plan.totalMinutes).toBe(840);
+    expect(plan.blocks.filter((b) => b.day < 3)).toEqual(monday.blocks.filter((b) => b.day < 3));
+    const minutes = (blocks: readonly PlanBlock[], id: string) =>
+      blocks.reduce((sum, b) => sum + (b.subjectId === id ? b.minutes : 0), 0);
+    // The most owed subject (matematik) gets more of the days left than on Monday's plan.
+    expect(from(plan, 3)[0].subjectId).toBe('matematik');
+    expect(minutes(from(plan, 3), 'matematik')).toBeGreaterThan(minutes(from(monday, 3), 'matematik'));
+    // Topics already worked on are not suggested again.
+    const worked = new Set(monday.blocks.filter((b) => b.day < 3).map((b) => b.topicId));
+    expect(from(plan, 3).some((b) => worked.has(b.topicId))).toBe(false);
+  });
+
+  it('a topic marked Tekrar on Friday comes on Friday or later, not on a past day', () => {
+    const monday = planOn(0);
+    for (const n of [0, 1, 2, 3]) study(onDay(monday, n), true);
+    const planned = new Set(monday.blocks.map((b) => b.topicId));
+    const other = topicsForSubject('YKS', 'sayisal', 'matematik').find((t) => !planned.has(t.id))!.id;
+    const studied = monday.blocks.find((b) => b.day === 0 && b.subjectId === 'matematik')!.topicId!;
+    for (const topicId of [other, studied]) {
+      mockData.marks = { [topicId]: { status: 'review', updatedAt: noon(4) } };
+      const plan = planOn(4);
+      expect(plan.blocks.filter((b) => b.day < 4)).toEqual(monday.blocks.filter((b) => b.day < 4));
+      expect(from(plan, 4).filter((b) => b.topicId === topicId).map((b) => b.reason)).toEqual(['review']);
+    }
+  });
+
+  it('a Tekrar mark set before the study does not bring the topic back the same week', () => {
+    mockData.marks = { [B]: { status: 'review', updatedAt: dayStartMs('2026-10-30') } };
+    const monday = planOn(0);
+    const block = monday.blocks.find((b) => b.topicId === B)!;
+    expect(block).toMatchObject({ day: 0, reason: 'review' });
+    study(onDay(monday, 0), true);
+    expect(planOn(1).blocks).toEqual(monday.blocks);
+  });
+
+  it('counts the days to the exam from today; a passed own date ends the topics', () => {
+    const daysLeft = (day: string) => currentWeekPlan(YKS, dayStartMs(day) + 1000).daysLeft;
+    expect(['2027-06-14', '2027-06-18', '2027-06-19', '2027-06-20'].map(daysLeft)).toEqual([5, 1, 0, 0]);
+
+    mockData.examDay = '2026-11-03'; // Tuesday; YKS takes two days
+    expect(DAYS.map((n) => planOn(n).daysLeft)).toEqual([1, 0, 0, -2, -3, -4, -5]);
+    expect(planOn(0).blocks.some((b) => b.reason === 'exam-day')).toBe(false);
+    expect(from(planOn(3), 3).every((b) => b.topicId === null && b.reason === 'balance')).toBe(true);
   });
 });
 

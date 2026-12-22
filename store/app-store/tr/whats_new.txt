@@ -1,6 +1,6 @@
 Bu sürümde:
 
 - Sınav tarihi: YKS geri sayımı artık resmî takvime göre (19-20 Haziran 2027).
-- Plan: bir konunun bloğu, o konuya çalıştığın süreyle tamamlanır.
-- Yedekten geri yükleme daha güvenli: bir hata olursa önceki kayıtların ve ayarların geri konur.
+- Plan: konu bloğu önce o konuya çalıştığın süreyle, sonra aynı derste konu seçmeden çalıştığın süreyle dolar.
+- Yedekten geri yükleme hatalara karşı daha dayanıklı.
 - Örnek veriler açılamazsa uygulama bunu söyler.

@@ -73,9 +73,11 @@ export default function PlanScreen() {
   return (
     <Screen testID="plan-screen">
       <Card tone="hero" testID="plan-summary">
-        <Label variant="heading" testID="plan-phase">
-          {phaseLabel(plan.phase)}
-        </Label>
+        {plan.daysLeft !== null && plan.daysLeft < 0 ? null : (
+          <Label variant="heading" testID="plan-phase">
+            {phaseLabel(plan.phase)}
+          </Label>
+        )}
         {plan.daysLeft !== null ? (
           <Label variant="muted" testID="plan-days-left">
             {tr.plan.daysLeft(plan.daysLeft)}

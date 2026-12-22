@@ -89,6 +89,8 @@ type PlanProfile = Pick<Profile, 'examType' | 'yksArea'>;
 export interface StudiedThisWeek {
   /** Whole minutes per subject before today. */
   beforeToday: Record<string, number>;
+  /** Topics studied before today, with the end of their last session. */
+  topicsBeforeToday: Record<string, number>;
   /** Today's milliseconds, kept exact until blocks combine topic and untagged time. */
   today: StudiedToday;
 }
@@ -102,6 +104,7 @@ export function studiedThisWeek(today: DayKey): StudiedThisWeek {
   const todayStartMs = dayStartMs(today);
   const tomorrowStartMs = todayStartMs + DAY_MS;
   const before: Record<string, number> = {};
+  const topicsBeforeToday: Record<string, number> = {};
   const todayMs = new Map<string, Map<string | null, number>>();
   for (const session of sessionsOverlapping(weekStartMs, tomorrowStartMs)) {
     if (session.startedAt < weekStartMs || session.startedAt >= tomorrowStartMs) continue;
@@ -110,6 +113,7 @@ export function studiedThisWeek(today: DayKey): StudiedThisWeek {
     const { subjectId, topicId = null } = session;
     if (session.startedAt < todayStartMs) {
       before[subjectId] = (before[subjectId] ?? 0) + ms;
+      if (topicId !== null) topicsBeforeToday[topicId] = Math.max(topicsBeforeToday[topicId] ?? 0, session.endedAt);
     } else {
       const byTopic = todayMs.get(subjectId) ?? new Map<string | null, number>();
       byTopic.set(topicId, (byTopic.get(topicId) ?? 0) + ms);
@@ -117,14 +121,14 @@ export function studiedThisWeek(today: DayKey): StudiedThisWeek {
     }
   }
   const beforeToday = Object.fromEntries(Object.entries(before).map(([id, ms]) => [id, Math.floor(ms / 60_000)]));
-  return { beforeToday, today: todayMs };
+  return { beforeToday, topicsBeforeToday, today: todayMs };
 }
 
 /** Everything the plan engine needs, read from storage. */
 function planInput(
   profile: PlanProfile,
   today: DayKey,
-  studiedBefore: Record<string, number>,
+  studied: StudiedThisWeek,
   topicMarks = loadTopicMarks(),
 ): BuildWeekPlanInput {
   const examDate = resolveExamDate(profile.examType, loadCustomExamDate(profile.examType), today);
@@ -132,16 +136,26 @@ function planInput(
     topicId: m.topicId,
     count: m.wrong + m.blank,
   }));
+  const weekStart = weekStartFor(today);
+  const mondayMarks = Object.entries(topicMarks).filter(([, mark]) => mark.updatedAt < dayStartMs(weekStart));
+  // A "Tekrar" mark set after the study asks for the topic again.
+  const studiedTopics = Object.entries(studied.topicsBeforeToday)
+    .filter(([id, endedAt]) => !(topicMarks[id]?.status === 'review' && topicMarks[id].updatedAt >= endedAt))
+    .map(([id]) => id);
   return {
     examType: profile.examType,
     yksArea: profile.yksArea,
     examDay: examDate?.day ?? null,
-    weekStart: weekStartFor(today),
+    examDays: examDate?.days,
+    weekStart,
+    today,
     availability: availabilityOrDefault(),
     topicMarks: loadTopicStatuses(topicMarks),
+    mondayTopicMarks: loadTopicStatuses(Object.fromEntries(mondayMarks)),
     missedTopics,
     subjectTargets: loadSubjectTargets(),
-    studiedThisWeekBySubject: studiedBefore,
+    studiedThisWeekBySubject: studied.beforeToday,
+    studiedTopics: new Set(studiedTopics),
   };
 }
 
@@ -151,7 +165,7 @@ export function currentWeekPlan(
   now: number,
   studied: StudiedThisWeek = studiedThisWeek(istanbulDayKey(now)),
 ): WeekPlan {
-  return buildWeekPlan(planInput(profile, istanbulDayKey(now), studied.beforeToday));
+  return buildWeekPlan(planInput(profile, istanbulDayKey(now), studied));
 }
 
 export type TodayPlanBlock = PlanBlock & { done: boolean };
@@ -171,7 +185,7 @@ export function todaysPlan(
 ): TodaysPlan {
   const today = istanbulDayKey(now);
   const marks = loadTopicMarks();
-  const plan = buildWeekPlan(planInput(profile, today, studied.beforeToday, marks));
+  const plan = buildWeekPlan(planInput(profile, today, studied, marks));
   const day = istanbulWeekday(today);
   const bySubject = new Map<string, PlanBlock[]>();
   for (const block of plan.blocks) {
