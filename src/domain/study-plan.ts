@@ -7,7 +7,8 @@
  */
 
 import { findTopic, topicsForSubject } from './curriculum';
-import { DAY_MS, dayStartMs, istanbulWeekday } from './istanbul-day';
+import { examDaysLeft } from './exam-dates';
+import { addDays, istanbulWeekday } from './istanbul-day';
 import { examKindsFor, type YksArea } from './net';
 import type { ExamType } from './profile';
 import { examSectionsForSubject } from './report-card';
@@ -35,6 +36,7 @@ export type WeekPlan = {
   /** Day key (Monday) of the week. */
   weekStart: string;
   phase: PlanPhase;
+  /** From today, by the home screen's rule: 0 on every exam day, negative once it has passed. */
   daysLeft: number | null;
   /** Ordered by day, then by position. */
   blocks: PlanBlock[];
@@ -46,15 +48,23 @@ export type BuildWeekPlanInput = {
   yksArea: YksArea | null;
   /** Day key of the exam, `null` if unknown. */
   examDay: string | null;
+  /** Days the exam takes from `examDay` (YKS: 2); missing = 1. */
+  examDays?: number;
   /** Monday day key. */
   weekStart: string;
+  /** Day key inside that week: the days before it keep Monday's plan, the rest is planned from here. */
+  today: string;
   availability: Availability;
   topicMarks: Record<string, TopicStatus>;
+  /** The marks as Monday saw them, for the days before `today`; missing = `topicMarks`. */
+  mondayTopicMarks?: Record<string, TopicStatus>;
   missedTopics: Array<{ topicId: string; count: number }>;
   /** Weekly target minutes per subject id (may be empty). */
   subjectTargets: Record<string, number>;
-  /** Minutes already studied this week per subject id. */
+  /** Minutes studied this week before `today` per subject id. */
   studiedThisWeekBySubject: Record<string, number>;
+  /** Topics studied this week before `today`: not suggested again this week. */
+  studiedTopics?: ReadonlySet<string>;
 };
 
 /** Minimum for an exam-day block and for blocks on days with at least this much time. */
@@ -97,11 +107,6 @@ function weekdayOf(day: string): Weekday {
   return istanbulWeekday(day) as Weekday;
 }
 
-/** Whole days from `from` to `to` (negative once `to` is in the past). */
-function daysBetween(from: string, to: string): number {
-  return Math.round((dayStartMs(to) - dayStartMs(from)) / DAY_MS);
-}
-
 /**
  * Split a day's minutes into as few 25–60 minute blocks as possible, as evenly as possible
  * (70 → 35 + 35, 130 → 44 + 43 + 43). A shorter day has one block; a rest day has none.
@@ -131,8 +136,11 @@ function topicCandidates(
   topicMarks: Record<string, TopicStatus>,
   missedTopics: Array<{ topicId: string; count: number }>,
   phase: PlanPhase,
+  studiedTopics: ReadonlySet<string> | undefined,
 ): TopicCandidate[] {
-  const topics = topicsForSubject(examType, yksArea, subjectId).filter((t) => findTopic(t.id) !== undefined);
+  const topics = topicsForSubject(examType, yksArea, subjectId).filter(
+    (t) => findTopic(t.id) !== undefined && studiedTopics?.has(t.id) !== true,
+  );
   const byId = new Map(topics.map((t) => [t.id, t]));
   const taken = new Set<string>();
 
@@ -166,13 +174,18 @@ function topicCandidates(
  * Question weights are scaled to the week's total minutes, so they are in the same unit as the
  * weekly subject targets and a target neither disappears nor swallows the whole plan. A subject
  * with a target replaces its question-based weight with that target.
+ *
+ * The days before `today` are the plan as Monday showed it. From `today` on, each subject is owed its
+ * weekly share minus what was really studied, and its topics start over without the studied ones: a
+ * student who follows the plan sees it unchanged, and missed or newly marked topics come back.
  */
 export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
-  const { examType, yksArea, examDay, weekStart, availability, topicMarks, missedTopics } = input;
+  const { examType, yksArea, examDay, weekStart, today, availability, topicMarks, missedTopics } = input;
   const subjectTargets = input.subjectTargets;
   const studied = input.studiedThisWeekBySubject;
 
-  const daysLeft = examDay === null ? null : daysBetween(weekStart, examDay);
+  const exam = examDay === null ? null : { day: examDay, days: input.examDays };
+  const daysLeft = exam === null ? null : examDaysLeft(exam, today);
   const phase = phaseFor(daysLeft);
   const examPassed = daysLeft !== null && daysLeft < 0;
 
@@ -219,7 +232,7 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
     weightTotal = active.length;
   }
 
-  // What is still owed to each subject this week. Time already studied comes off its share; it can
+  // What is still owed to each subject from today on. Time already studied comes off its share; it can
   // reach zero but never goes negative, and a fully studied subject stops being picked first.
   const remaining = new Map<string, number>();
   for (const id of active) {
@@ -249,7 +262,7 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
   const candidates = new Map<string, TopicCandidate[]>();
   if (useTopics) {
     for (const id of active) {
-      candidates.set(id, topicCandidates(examType, yksArea, id, topicMarks, missedTopics, phase));
+      candidates.set(id, topicCandidates(examType, yksArea, id, topicMarks, missedTopics, phase, input.studiedTopics));
     }
   }
   const cursors = new Map<string, number>();
@@ -266,12 +279,24 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
     return typeof target === 'number' && target > 0 ? 'target' : 'balance';
   };
 
-  const blocks: PlanBlock[] = [];
+  const todayIndex = weekdayOf(today);
+  const blocks: PlanBlock[] =
+    todayIndex === 0
+      ? []
+      : buildWeekPlan({
+          ...input,
+          today: weekStart,
+          topicMarks: input.mondayTopicMarks ?? topicMarks,
+          studiedThisWeekBySubject: {},
+          studiedTopics: undefined,
+        }).blocks.filter((block) => block.day < todayIndex);
   const saturdayMinutes = Math.max(0, Math.floor(availability[5] ?? 0));
-  const hasExamDayBlock = phase === 'review' && !flat && !examPassed && saturdayMinutes >= MIN_BLOCK_MIN;
+  const examBySaturday = exam !== null && examDaysLeft(exam, addDays(weekStart, 5)) <= 0;
+  const hasExamDayBlock = phase === 'review' && !flat && !examBySaturday && saturdayMinutes >= MIN_BLOCK_MIN;
   const examDaySubject = subjects[0];
 
   for (const day of WEEKDAYS) {
+    if (day < todayIndex) continue;
     let dayMinutes = Math.max(0, Math.floor(availability[day] ?? 0));
 
     if (day === 5 && hasExamDayBlock) {
