@@ -1,0 +1,201 @@
+# Güncelleme testi 1/2 (e2e-upgrade.yml): CANLI sürümde veri oluşturur; dogrula.yaml aynı değerleri
+# yeni sürümde arar, ikisi birlikte değişir. Yalnız canlı sürümde de olan testID'ler kullanılır.
+# e2e/config.yaml yalnız e2e/ kökündeki akışları koşar: gecelik koşuda çalışmaz.
+#   YKS Sayısal · sınav tarihi 15 Mayıs (iki yıl sonrası) · hedef 2 sa 15 dk
+#   TYT denemesi, Türkçe 10 D 4 Y = 9 net · elle Fizik 45 dk · TYT Temel Kavramlar "Bitti"
+appId: com.bnycftc.etut
+tags:
+  - upgrade
+---
+# The only cleared state of the upgrade test.
+- launchApp:
+    clearState: true
+- runFlow:
+    file: ../subflows/onboarding-yks.yaml
+    env:
+      AGE: "20"
+
+# Own exam date: saved as soon as it is typed; return closes the keyboard (see h-alan-degistir).
+- tapOn:
+    id: tab-settings
+- extendedWaitUntil:
+    visible:
+      id: settings-exam-current
+      text: "YKS · Sayısal"
+    timeout: 30000
+- takeScreenshot: tohum-01-sinav
+- scrollUntilVisible:
+    element:
+      id: settings-exam-date-input
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: settings-exam-date-input
+# Typing before the keyboard is up can be lost (see e-deneme).
+- waitForAnimationToEnd:
+    timeout: 5000
+- inputText: "15.05.${new Date().getFullYear() + 2}"
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: settings-exam-date
+      text: "15 Mayıs ${new Date().getFullYear() + 2}"
+    timeout: 15000
+- takeScreenshot: tohum-02-sinav-tarihi
+
+# Daily goal: "Hedef koy" starts at the default, 2 hours; one step more is 2 sa 15 dk.
+- scrollUntilVisible:
+    element:
+      id: settings-goal-on
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: settings-goal-on
+- extendedWaitUntil:
+    visible:
+      id: settings-goal-plus
+    timeout: 15000
+- tapOn:
+    id: settings-goal-plus
+- extendedWaitUntil:
+    visible:
+      text: "2 sa 15 dk"
+    timeout: 15000
+- takeScreenshot: tohum-03-hedef
+
+# TYT exam: Türkçe 10 doğru, 4 yanlış -> 9 net (steps as in e-deneme).
+- tapOn:
+    id: tab-exams
+- extendedWaitUntil:
+    visible:
+      id: exams-add
+    timeout: 30000
+- tapOn:
+    id: exams-add
+- extendedWaitUntil:
+    visible:
+      id: exam-kind-TYT
+    timeout: 30000
+- tapOn:
+    id: exam-kind-TYT
+- tapOn:
+    id: exam-correct-turkce
+- extendedWaitUntil:
+    visible:
+      id: exam-keyboard-bar
+    timeout: 15000
+- inputText: "10"
+- tapOn:
+    id: exam-keyboard-done
+- tapOn:
+    id: exam-wrong-turkce
+- extendedWaitUntil:
+    visible:
+      id: exam-keyboard-bar
+    timeout: 15000
+- inputText: "4"
+- tapOn:
+    id: exam-keyboard-done
+- assertVisible:
+    id: exam-net-turkce
+    text: "9"
+# The end of the form: no centerElement.
+- scrollUntilVisible:
+    element:
+      id: exam-save
+    direction: DOWN
+    timeout: 45000
+- tapOn:
+    id: exam-save
+- extendedWaitUntil:
+    visible:
+      id: exams-saved-title
+      text: "9 net kaydedildi"
+    timeout: 30000
+- takeScreenshot: tohum-04-deneme
+
+# Session added by hand: Fizik, 45 minutes, "Az önce bitti".
+- tapOn:
+    id: tab-timer
+- scrollUntilVisible:
+    element:
+      id: open-manual
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: open-manual
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: manual-subject-fizik
+    timeout: 30000
+- tapOn:
+    id: manual-subject-fizik
+- scrollUntilVisible:
+    element:
+      id: manual-duration-chip-45
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: manual-duration-chip-45
+- assertVisible:
+    id: manual-duration-chip-45
+    selected: true
+# Only the empty list follows: no centerElement.
+- scrollUntilVisible:
+    element:
+      id: manual-add
+    direction: DOWN
+    timeout: 45000
+- tapOn:
+    id: manual-add
+- extendedWaitUntil:
+    visible:
+      id: manual-added
+      text: "Eklendi: 45 dk \\(elle\\)"
+    timeout: 15000
+- takeScreenshot: tohum-05-elle-oturum
+
+# Topic marked "Bitti". A relaunch leaves the pushed screen for the timer tab.
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: timer-screen
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: open-topics
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: open-topics
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: topics-screen
+    timeout: 30000
+- tapOn:
+    id: topics-subject-matematik
+- assertVisible:
+    id: topics-subject-matematik
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: topic-done-tyt.matematik.temel-kavramlar
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: topic-done-tyt.matematik.temel-kavramlar
+- assertVisible:
+    id: topic-done-tyt.matematik.temel-kavramlar
+    selected: true
+- takeScreenshot: tohum-06-konu
