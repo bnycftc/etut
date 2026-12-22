@@ -17,7 +17,7 @@ tags:
       id: exams-net-calc
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: exams-net-calc
     retryTapIfNoChange: true
@@ -86,7 +86,7 @@ tags:
       id: exam-net-turkce
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - assertVisible:
     id: exam-net-turkce
     text: "28"

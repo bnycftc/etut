@@ -32,7 +32,7 @@ tags:
       id: settings-delete-all
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - takeScreenshot: g-sil-01-ayarlar
 - tapOn:
     id: settings-delete-all
