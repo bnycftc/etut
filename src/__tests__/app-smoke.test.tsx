@@ -5340,6 +5340,18 @@ describe('study plan (0.5.0)', () => {
     expect(screen.getByTestId('plan-week')).toBeTruthy();
   });
 
+  it.each([
+    ['2026-10-08', 'Sınava 1 gün', true],
+    ['2026-10-06', 'Sınav günü bugün', true], // the second day of YKS
+    ['2026-10-05', 'Sınav tarihi geçti', false],
+  ])('the Plan tab counts an exam on %s from today: %s', (day, text, hasPhase) => {
+    memory.examDates = { YKS: day };
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    act(() => router.push('/plan'));
+    expect(screen.getByTestId('plan-days-left').props.children).toBe(text);
+    expect(screen.queryByTestId('plan-phase') !== null).toBe(hasPhase);
+  });
+
   it('a stepper changes the availability: stored at once, the weekly total follows', () => {
     renderRouter(APP_DIR, { initialUrl: '/plan' });
     fireEvent.press(screen.getByTestId('plan-availability-0-plus'));

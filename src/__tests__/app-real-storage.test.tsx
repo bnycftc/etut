@@ -11,14 +11,17 @@
  * Clock: 2026-10-07 09:00 Istanbul (06:00 UTC), fake timers.
  */
 
-import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { AccessibilityInfo, Alert, AppState, type AppStateStatus } from 'react-native';
 
+import { type ImportMode, parseBackup } from '../domain/backup';
 import { UNDO_FINISH_MS } from '../domain/finish';
 import type { Profile } from '../domain/profile';
 import type { CompletedSession } from '../domain/timer';
+import { AppStateProvider, useAppState } from '../state/app-state';
+import { loadYoungestDeclaredBirthYear, storeYoungestDeclaredBirthYear } from '../storage/age-guard';
 import { getDb } from '../storage/db';
 import { enterDemo, exitDemo, isDemo } from '../storage/demo';
 import * as kv from '../storage/kv';
@@ -75,6 +78,8 @@ jest.mock('expo-sqlite', () => {
 
 jest.mock('expo-sqlite/kv-store', () => {
   const files = new Map<string, Map<string, string>>();
+  /** Keys whose writes and removals fail, with the error thrown (a full disk). */
+  const failing = new Map<string, Error>();
   class SQLiteStorage {
     private readonly rows: Map<string, string>;
     constructor(name = 'ExpoSQLiteStorage') {
@@ -85,9 +90,13 @@ jest.mock('expo-sqlite/kv-store', () => {
       return this.rows.get(key) ?? null;
     }
     setItemSync(key: string, value: string) {
+      const error = failing.get(key);
+      if (error !== undefined) throw error;
       this.rows.set(key, value);
     }
     removeItemSync(key: string) {
+      const error = failing.get(key);
+      if (error !== undefined) throw error;
       this.rows.delete(key);
     }
     clearSync() {
@@ -95,7 +104,7 @@ jest.mock('expo-sqlite/kv-store', () => {
     }
     closeSync() {}
   }
-  return { __esModule: true, default: new SQLiteStorage(), SQLiteStorage, mockKvFiles: files };
+  return { __esModule: true, default: new SQLiteStorage(), SQLiteStorage, mockKvFiles: files, mockKvFailing: failing };
 });
 
 /** What the app asked of the system surfaces and the device. */
@@ -192,7 +201,10 @@ jest.mock('react-native-view-shot', () => ({
   releaseCapture: () => {},
 }));
 
-const { mockKvFiles } = jest.requireMock('expo-sqlite/kv-store') as { mockKvFiles: Map<string, Map<string, string>> };
+const { mockKvFiles, mockKvFailing } = jest.requireMock('expo-sqlite/kv-store') as {
+  mockKvFiles: Map<string, Map<string, string>>;
+  mockKvFailing: Map<string, Error>;
+};
 const { mockOpened } = jest.requireMock('expo-sqlite') as {
   mockOpened: { name: string; options: unknown; exec: string[]; closed: boolean }[];
 };
@@ -237,6 +249,7 @@ beforeEach(() => {
     'DELETE FROM mock_exam_marks; DELETE FROM mock_exam_scores; DELETE FROM mock_exams; ' +
       'DELETE FROM sessions; DELETE FROM topic_progress; DELETE FROM sync_outbox;',
   );
+  mockKvFailing.clear();
   for (const rows of mockKvFiles.values()) rows.clear();
   mockOpened.length = 0;
   kv.storeProfile(ADULT);
@@ -704,6 +717,199 @@ describe('backup screen on the real storage', () => {
     fireEvent.press(screen.getByTestId('mode-stopwatch'));
     expect(kv.loadTimerMode()).toBe('stopwatch');
     expect(screen.getByTestId('mode-stopwatch').props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  describe('a restore that fails part-way leaves everything as it was', () => {
+    /** 13 when declared: a younger age than ADULT's, so a restore writes the K-17 record too. */
+    const YOUNG = { birthYear: 2012, examType: 'YKS', yksArea: 'sozel' };
+    const file = () => backup({ profile: YOUNG, settings: { dailyGoalMinutes: 300 } });
+    const diskFull = new Error('disk full');
+    const failWrites = {
+      profile: () => mockKvFailing.set('etut.profile.v1', diskFull),
+      declaration: () => mockKvFailing.set('youngestBirthYear', diskFull),
+      // After the goal, which is then already the new one.
+      settings: () => mockKvFailing.set('etut.netTargets.v1', diskFull),
+      rows: () =>
+        getDb().execSync("CREATE TRIGGER no_insert BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'disk full'); END"),
+    };
+    type Step = keyof typeof failWrites;
+    const cases = (Object.keys(failWrites) as Step[]).flatMap((step) =>
+      (['merge', 'replace'] as ImportMode[]).map((mode): [Step, ImportMode] => [step, mode]),
+    );
+    const stored = () => ({
+      sessions: allSessions().map((s) => s.id).sort(),
+      goal: kv.loadDailyGoal(),
+      profile: kv.loadProfile(),
+      declared: loadYoungestDeclaredBirthYear(),
+    });
+    const BEFORE = { sessions: ['a'], goal: 60, profile: ADULT, declared: null };
+
+    beforeEach(() => {
+      saveSession(session('a'), T0);
+      kv.storeDailyGoal(60, '2026-10-07');
+    });
+    afterEach(() => getDb().execSync('DROP TRIGGER IF EXISTS no_insert'));
+
+    async function restoreOnScreen(mode: ImportMode) {
+      mockSurfaces.pickText = file();
+      renderRouter(APP_DIR, { initialUrl: '/yedek' });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('backup-import'));
+      });
+      return () => {
+        fireEvent.press(screen.getByTestId(`backup-mode-${mode}`));
+        fireEvent.press(screen.getByTestId('backup-confirm'));
+        if (mode === 'replace') fireEvent.press(screen.getByTestId('backup-replace-yes'));
+      };
+    }
+
+    it.each(cases)('writing the %s fails, "%s": old data, goal, profile and record; the error is shown', async (step, mode) => {
+      const confirm = await restoreOnScreen(mode);
+      failWrites[step]();
+      confirm();
+      expect(screen.getByTestId('backup-error').props.children).toBe('İşlem tamamlanamadı. Yeniden dene.');
+      expect(screen.queryByTestId('backup-message')).toBeNull();
+      expect(stored()).toEqual(BEFORE);
+    });
+
+    it.each<[ImportMode, string[], string]>([
+      ['merge', ['a', 'x'], 'sayisal'],
+      ['replace', ['x'], 'sozel'],
+    ])('nothing fails, "%s": data, profile and record are the restored ones', async (mode, sessions, yksArea) => {
+      const confirm = await restoreOnScreen(mode);
+      confirm();
+      expect(screen.queryByTestId('backup-error')).toBeNull();
+      expect(stored()).toEqual({
+        sessions,
+        goal: mode === 'replace' ? 300 : 60,
+        profile: { ...ADULT, birthYear: 2012, yksArea, soloOnly: true },
+        declared: 2012,
+      });
+    });
+
+    function renderAppState() {
+      let state: ReturnType<typeof useAppState> | undefined;
+      function Probe() {
+        state = useAppState();
+        return null;
+      }
+      render(
+        <AppStateProvider>
+          <Probe />
+        </AppStateProvider>,
+      );
+      return () => state!;
+    }
+    const parsed = () => {
+      const result = parseBackup(file());
+      if (!result.ok) throw new Error(result.error);
+      return result.file;
+    };
+
+    it.each(cases)('writing the %s fails, "%s": the original error is thrown, the app state does not change', (step, mode) => {
+      const state = renderAppState();
+      const { profile, dataVersions } = state();
+      failWrites[step]();
+      expect(() => act(() => void state().importBackup(parsed(), mode))).toThrow('disk full');
+      expect(state().profile).toBe(profile);
+      expect(state().dataVersions).toBe(dataVersions);
+    });
+
+    /** The first write of `key` works, the later ones (putting the old value back) fail. */
+    function failSecondWrite(key: string) {
+      const kvFile = mainKv();
+      const set = kvFile.set.bind(kvFile);
+      let writes = 0;
+      const spy = jest.spyOn(kvFile, 'set').mockImplementation((k, value) => {
+        if (k === key && ++writes > 1) throw new Error('second error');
+        return set(k, value);
+      });
+      return () => {
+        spy.mockRestore();
+        return writes;
+      };
+    }
+
+    it('putting the profile back fails too: the record still goes back, the first error is thrown', () => {
+      // An earlier record, so putting it back is a write and not a removal.
+      storeYoungestDeclaredBirthYear(2012);
+      const state = renderAppState();
+      const younger = { ...parsed(), profile: { ...YOUNG, birthYear: 2013 } as Profile };
+      failWrites.rows();
+      const profileWrites = failSecondWrite('etut.profile.v1');
+      expect(() => act(() => void state().importBackup(younger, 'merge'))).toThrow('disk full');
+      expect(profileWrites()).toBe(2);
+      expect(loadYoungestDeclaredBirthYear()).toBe(2012);
+    });
+
+    it.each([
+      ['no copy', null],
+      ['a copy past its day', { createdAt: T0 - 25 * HOUR, text: 'old' }],
+      ['a copy that can still be undone', { createdAt: T0 - HOUR, text: 'old' }],
+    ])('a failed "Değiştir" leaves the "Geri al" copy as it was: %s', (_, undo) => {
+      const state = renderAppState();
+      kv.storeReplaceUndo(undo);
+      failWrites.rows();
+      expect(() => act(() => void state().importBackup(parsed(), 'replace'))).toThrow('disk full');
+      expect(kv.loadReplaceUndo()).toEqual(undo);
+    });
+
+    it('a failed "Değiştir", a new session, then one that works: "Geri al" brings the new session back too', () => {
+      const state = renderAppState();
+      failWrites.rows();
+      expect(() => act(() => void state().importBackup(parsed(), 'replace'))).toThrow('disk full');
+      getDb().execSync('DROP TRIGGER no_insert');
+      saveSession(session('b'), T0);
+      act(() => void state().importBackup(parsed(), 'replace'));
+      expect(stored().sessions).toEqual(['x']);
+      act(() => void state().undoReplace());
+      expect(stored().sessions).toEqual(['a', 'b']);
+    });
+
+    it.each([
+      ['goal', 'etut.dailyGoalMinutes.v1'],
+      ['profile', 'etut.profile.v1'],
+    ])('a failed "Değiştir" that could not put the %s back keeps its copy: "Geri al" still can', (_, key) => {
+      const state = renderAppState();
+      failWrites.rows();
+      const writes = failSecondWrite(key);
+      expect(() => act(() => void state().importBackup(parsed(), 'replace'))).toThrow('disk full');
+      expect(writes()).toBe(2);
+      getDb().execSync('DROP TRIGGER no_insert');
+      expect(stored()).not.toEqual(BEFORE);
+      expect(kv.loadReplaceUndo()?.createdAt).toBe(T0);
+      act(() => void state().undoReplace());
+      expect(stored()).toMatchObject({ sessions: ['a'], goal: 60, profile: { yksArea: 'sayisal' } });
+    });
+
+    it('"Geri al" worked but its copy cannot be deleted: still a success', async () => {
+      const confirm = await restoreOnScreen('replace');
+      confirm();
+      mockKvFailing.set('etut.replaceUndo.v1', diskFull);
+      fireEvent.press(screen.getByTestId('backup-undo'));
+      fireEvent.press(screen.getByTestId('backup-undo-yes'));
+      expect(screen.queryByTestId('backup-error')).toBeNull();
+      expect(screen.getByTestId('backup-message').props.children).toBe(
+        'Geri alındı. Şu an 1 çalışma kaydı, 0 deneme ve 0 konu işareti var.',
+      );
+      expect(stored().sessions).toEqual(['a']);
+    });
+
+    it.each(Object.keys(failWrites) as Step[])('"Geri al" with writing the %s failing: the restored data and the copy stay', async (step) => {
+      const confirm = await restoreOnScreen('replace');
+      confirm();
+      // The copy goes back to an adult profile, but the younger age stays (K-17). The record is
+      // taken away here, so that "Geri al" has one to write.
+      storeYoungestDeclaredBirthYear(null);
+      const restored = stored();
+      expect(restored.sessions).toEqual(['x']);
+      failWrites[step]();
+      fireEvent.press(screen.getByTestId('backup-undo'));
+      fireEvent.press(screen.getByTestId('backup-undo-yes'));
+      expect(screen.getByTestId('backup-error').props.children).toBe('İşlem tamamlanamadı. Yeniden dene.');
+      expect(stored()).toEqual(restored);
+      expect(kv.loadReplaceUndo()).not.toBeNull();
+    });
   });
 });
 

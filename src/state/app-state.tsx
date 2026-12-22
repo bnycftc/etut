@@ -59,6 +59,7 @@ import {
   loadAwayRule,
   loadProfile,
   loadReplaceUndo,
+  type ReplaceUndo,
   storeActiveSession,
   storeLastSubject,
   storeProfile,
@@ -154,6 +155,46 @@ function recordDeclaration(birthYear: number, currentYear: number): void {
   const previous = loadYoungestDeclaredBirthYear();
   const next = guardRecordAfter(previous, birthYear, currentYear);
   if (next !== previous) storeYoungestDeclaredBirthYear(next);
+}
+
+/**
+ * Writes a restore: the profile and its K-17 record first, then the settings and rows
+ * (`writeBackupData`, which puts its own part back). On an error the previous profile and record
+ * are written again and the error is thrown. Several database files, so not atomic if the app is
+ * killed in between: the profile may then be the new one next to the old data.
+ */
+function writeImport(data: BackupData, previous: Profile | null, next: Profile | null, currentYear: number): void {
+  const previousRecord = loadYoungestDeclaredBirthYear();
+  try {
+    if (next !== null) {
+      storeProfile(next);
+      recordDeclaration(next.birthYear, currentYear);
+    }
+    writeBackupData(data);
+  } catch (error) {
+    // Each on its own: one that fails does not stop the other. The first error is the one to report.
+    try {
+      if (previous !== null) storeProfile(previous);
+    } catch {}
+    try {
+      if (loadYoungestDeclaredBirthYear() !== previousRecord) storeYoungestDeclaredBirthYear(previousRecord);
+    } catch {}
+    throw error;
+  }
+}
+
+/**
+ * After a replace that failed: its new copy goes and the one from before (`previous`) is back, so
+ * the next replace takes a copy of the data as it is then. Only if the old data and profile read
+ * back as they were; otherwise the new copy may be all that is left of them and stays.
+ */
+function dropUnusedCopy(previous: ReplaceUndo | null, data: BackupData, profile: Profile | null): void {
+  try {
+    const now = JSON.stringify([readBackupData(), loadProfile()]);
+    if (now === JSON.stringify([data, profile])) storeReplaceUndo(previous);
+  } catch {
+    // The copy stays; the error of the replace is the one to report.
+  }
 }
 
 function initialProfile(): Profile | null {
@@ -340,6 +381,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const current = readBackupData();
       const now = Date.now();
       const undo = loadReplaceUndo();
+      let copied = false;
       // Everything here is about to go: keep a copy on this device so "Geri al" can bring it back.
       // A second replace within the window keeps the first copy: "Geri al" always goes back to the
       // data from before the first replace, which no file may hold.
@@ -352,8 +394,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return { kind: 'copy_incomplete', lostExams: copy.lostExams, lostTargets: copy.lostTargets };
         }
         storeReplaceUndo({ createdAt: now, text });
+        copied = true;
       }
-      return { kind: 'done', counts: importData(current, file, mode) };
+      try {
+        return { kind: 'done', counts: importData(current, file, mode) };
+      } catch (error) {
+        if (copied) dropUnusedCopy(undo, current, profile);
+        throw error;
+      }
     },
     undoReplace: () => {
       const undo = loadReplaceUndo();
@@ -363,7 +411,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       // holds something this version could not put back.
       if (copy === null) return null;
       const counts = importData(readBackupData(), copy.file, 'replace');
-      if (replaceUndoComplete(copy)) storeReplaceUndo(null);
+      try {
+        if (replaceUndoComplete(copy)) storeReplaceUndo(null);
+      } catch {
+        // The data is back; a copy that could not be deleted goes when its day is over.
+      }
       return { counts, lostExams: copy.lostExams, lostTargets: copy.lostTargets };
     },
     demo,
@@ -396,15 +448,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   function importData(current: BackupData, file: BackupFile, mode: ImportMode): BackupCounts {
     const merged = mergeBackup(current, file, mode);
-    writeBackupData(merged);
-    if (profile !== null) {
-      // K-17: the declared age can only stay or get younger; the record follows it.
-      const year = istanbulYear(Date.now());
-      const next = importedProfile(profile, file.profile, mode, year);
-      recordDeclaration(next.birthYear, year);
-      storeProfile(next);
-      setProfile(next);
-    }
+    // K-17: the declared age can only stay or get younger; the record follows it.
+    const year = istanbulYear(Date.now());
+    const next = profile === null ? null : importedProfile(profile, file.profile, mode, year);
+    writeImport(merged, profile, next, year);
+    if (next !== null) setProfile(next);
     notifyDataChanged(...DATA_KINDS);
     return backupCounts(merged);
   }
