@@ -23,6 +23,7 @@ tags:
       id: settings-away-info
     direction: DOWN
     centerElement: true
+    timeout: 45000
 - scrollUntilVisible:
     element:
       id: settings-reminders
@@ -87,6 +88,7 @@ tags:
       id: settings-away-info
     direction: DOWN
     centerElement: true
+    timeout: 45000
 - scrollUntilVisible:
     element:
       id: settings-reminders

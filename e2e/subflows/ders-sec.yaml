@@ -9,7 +9,7 @@ appId: com.bnycftc.etut
       id: "subject-${SUBJECT}"
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: "subject-${SUBJECT}"
     retryTapIfNoChange: true

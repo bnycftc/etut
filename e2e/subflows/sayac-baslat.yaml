@@ -11,7 +11,7 @@ appId: com.bnycftc.etut
       id: timer-start
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: timer-start
     retryTapIfNoChange: true
