@@ -1,0 +1,355 @@
+name: E2E iOS upgrade (simulator)
+
+# Installs the new version over the live one on an iPhone simulator, WITHOUT uninstalling, and checks
+# that the student's data is still there. By hand (Actions → "E2E iOS upgrade (simulator)"), and on a
+# pull request that changes this test. By hand:
+# the branch picked under "Use workflow from" is the new version, from_ref the live one.
+# Order: old app → e2e/upgrade/tohum.yaml writes data → new app installed on top → version check →
+# e2e/upgrade/dogrula.yaml reads every value back → app closed → dogrula.yaml once more.
+# Same runner, build settings, simulator setup and Maestro version as e2e-ios.yml, which also holds
+# the configuration checks (entitlements, widget, privacy manifests) not repeated here.
+# Needs no secrets. Screenshots, reports and logs are uploaded as an artifact on every run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_ref:
+        description: "Git ref of the version in the App Store (installed first)"
+        type: string
+        required: true
+        default: release/0.5.0
+  pull_request:
+    paths:
+      - .github/workflows/e2e-upgrade.yml
+      - e2e/upgrade/**
+
+concurrency:
+  group: e2e-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  # Expo SDK 57 needs Xcode 26.4 or newer.
+  MIN_XCODE: "26.4"
+  # Keep in step with e2e-ios.yml.
+  MAESTRO_VERSION: "2.11.0"
+  # Maestro's XCTest driver can be slow to start on a cold CI simulator (milliseconds).
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
+  MAESTRO_CLI_NO_ANALYTICS: "true"
+  MAESTRO_DISABLE_UPDATE_CHECK: "true"
+  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+  SIM_LANGUAGE: tr
+  SIM_LOCALE: tr_TR
+  SIM_TIMEZONE: Europe/Istanbul
+  BUNDLE_ID: com.bnycftc.etut
+  RESULTS: test-results/maestro
+
+jobs:
+  upgrade:
+    name: Install the new version over the live one
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      # Side by side, so neither project sees the other's node_modules or config files.
+      - name: Check out the new version
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: new
+
+      - name: Check out the live version
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.from_ref || 'release/0.5.0' }}
+          path: old
+
+      - name: Toolchain
+        env:
+          FROM_REF: ${{ inputs.from_ref || 'release/0.5.0' }}
+        run: |
+          echo "old: $FROM_REF ($(git -C old rev-parse HEAD))"
+          echo "new: $GITHUB_REF_NAME ($(git -C new rev-parse HEAD))"
+          xcodebuild -version
+          current="$(xcodebuild -version | awk 'NR==1 {print $2}')"
+          lowest="$(printf '%s\n%s\n' "$MIN_XCODE" "$current" | sort -V | head -1)"
+          if [ "$lowest" != "$MIN_XCODE" ]; then
+            echo "::warning::Xcode $current is older than $MIN_XCODE required by Expo SDK 57. Available:"
+            ls -d /Applications/Xcode*.app || true
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: new/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            old/package-lock.json
+            new/package-lock.json
+
+      # Maestro CLI runs on the JVM.
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install xcbeautify
+        run: brew list xcbeautify > /dev/null 2>&1 || brew install xcbeautify
+
+      # One script for both versions; each has its own node_modules, Pods and DerivedData.
+      # Release with the JS bundle embedded, ad-hoc signed: see e2e-ios.yml for the reasons.
+      - name: Write the build script
+        run: |
+          mkdir -p "$RESULTS/logs"
+          cat > "$RUNNER_TEMP/build-app.sh" <<'SH'
+          #!/bin/bash
+          # build-app.sh <old|new>: builds the simulator app of that checkout, exports <OLD|NEW>_APP.
+          set -euo pipefail
+          which="$1"
+          log="$GITHUB_WORKSPACE/$RESULTS/logs/xcodebuild-$which.log"
+          cd "$GITHUB_WORKSPACE/$which"
+          npm ci
+          npx expo prebuild --platform ios --clean --no-install
+          # Expo removes non-ASCII letters from the project name ("Etüt" -> "Ett"): discover it.
+          project="$(ls -d ios/*.xcodeproj | head -1)"
+          [ -n "$project" ] || { echo "::error::expo prebuild produced no .xcodeproj ($which)"; exit 1; }
+          scheme="$(basename "$project" .xcodeproj)"
+          (cd ios && pod install)
+          [ -d "ios/$scheme.xcworkspace" ] || { echo "::error::pod install did not create ios/$scheme.xcworkspace ($which)"; exit 1; }
+          xcodebuild build \
+            -workspace "ios/$scheme.xcworkspace" \
+            -scheme "$scheme" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            ARCHS="$(uname -m)" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= \
+            CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee "$log" | xcbeautify
+          app="$(ls -d "$PWD"/build/DerivedData/Build/Products/Release-iphonesimulator/*.app | head -1)"
+          [ -n "$app" ] || { echo "::error::No .app was built ($which)"; exit 1; }
+          [ -f "$app/main.jsbundle" ] || { echo "::error::$app has no embedded main.jsbundle"; exit 1; }
+          id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          [ "$id" = "$BUNDLE_ID" ] || { echo "::error::Unexpected bundle id $id ($which)"; exit 1; }
+          case "$which" in
+            old) echo "OLD_APP=$app" >> "$GITHUB_ENV" ;;
+            new) echo "NEW_APP=$app" >> "$GITHUB_ENV"; echo "SCHEME=$scheme" >> "$GITHUB_ENV" ;;
+          esac
+          SH
+
+      - name: Build the live version (Release, ad-hoc signed)
+        run: bash "$RUNNER_TEMP/build-app.sh" old
+
+      - name: Build the new version (Release, ad-hoc signed)
+        run: bash "$RUNNER_TEMP/build-app.sh" new
+
+      # The simulator takes its clock and time zone from the host.
+      - name: Set host time zone
+        run: |
+          sudo systemsetup -settimezone "$SIM_TIMEZONE" > /dev/null 2>&1 \
+            || sudo ln -sf "/usr/share/zoneinfo/$SIM_TIMEZONE" /etc/localtime
+          date
+
+      - name: Create iPhone simulator (newest iOS runtime)
+        run: |
+          xcrun simctl list runtimes available
+          python3 - <<'PY'
+          import json, os, re, subprocess
+
+          def simctl_json(*args):
+              return json.loads(subprocess.check_output(["xcrun", "simctl", "list", *args, "--json"]))
+
+          def version_key(version):
+              return tuple(int(part) for part in re.findall(r"\d+", version))
+
+          runtimes = [
+              r for r in simctl_json("runtimes", "available")["runtimes"]
+              if r.get("platform") == "iOS" or ".SimRuntime.iOS-" in r.get("identifier", "")
+          ]
+          if not runtimes:
+              raise SystemExit("::error::No available iOS simulator runtime")
+          runtime = max(runtimes, key=lambda r: version_key(r["version"]))
+
+          device_types = [t for t in runtime.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
+          if not device_types:
+              device_types = [t for t in simctl_json("devicetypes")["devicetypes"] if t.get("productFamily") == "iPhone"]
+          if not device_types:
+              raise SystemExit("::error::No iPhone device type for " + runtime["name"])
+
+          def pick(pattern):
+              matches = [t for t in device_types if re.fullmatch(pattern, t["name"])]
+              return max(matches, key=lambda t: version_key(t["name"])) if matches else None
+          # Prefer the newest regular-size "iPhone N", then "iPhone N Pro", else the last listed one.
+          device_type = pick(r"iPhone \d+") or pick(r"iPhone \d+ Pro") or device_types[-1]
+
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"SIM_RUNTIME={runtime['identifier']}\n")
+              env.write(f"SIM_DEVICE_TYPE={device_type['identifier']}\n")
+          print(f"Runtime: {runtime['name']} ({runtime['identifier']})")
+          print(f"Device:  {device_type['name']} ({device_type['identifier']})")
+          PY
+
+      - name: Boot simulator in Turkish
+        run: |
+          udid="$(xcrun simctl create "Etut upgrade" "$SIM_DEVICE_TYPE" "$SIM_RUNTIME")"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # Language and region are read at boot: write them, then reboot once.
+          xcrun simctl spawn "$udid" defaults write "Apple Global Domain" AppleLanguages -array "$SIM_LANGUAGE"
+          xcrun simctl spawn "$udid" defaults write "Apple Global Domain" AppleLocale -string "$SIM_LOCALE"
+          xcrun simctl shutdown "$udid"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl spawn "$udid" defaults read "Apple Global Domain" AppleLanguages || true
+          xcrun simctl spawn "$udid" defaults read "Apple Global Domain" AppleLocale || true
+          xcrun simctl spawn "$udid" date || true
+          xcrun simctl list devices booted
+
+      - name: Install the live version
+        run: |
+          xcrun simctl install "$SIM_UDID" "$OLD_APP"
+          xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE_ID" app
+
+      # The first app launch after the second boot can take ~5 minutes on the CI runner, longer than
+      # Maestro's driver waits (see e2e-ios.yml). The seed flow clears what this launch writes.
+      - name: Wait until the simulator launches apps
+        run: |
+          for bid in com.apple.Preferences "$BUNDLE_ID"; do
+            start=$(date +%s)
+            xcrun simctl launch "$SIM_UDID" "$bid" &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null && [ $(( $(date +%s) - start )) -lt 600 ]; do sleep 2; done
+            if kill -0 "$pid" 2>/dev/null; then
+              kill "$pid"; echo "::error::$bid did not launch within 600 s"; exit 1
+            fi
+            wait "$pid" || { echo "::error::Launching $bid failed"; exit 1; }
+            echo "$bid launched after $(( $(date +%s) - start )) s"
+            xcrun simctl terminate "$SIM_UDID" "$bid" || true
+          done
+
+      # The install script reads MAESTRO_VERSION (without the "cli-" prefix) from the environment.
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          installed="$("$HOME/.maestro/bin/maestro" --version 2>/dev/null | tail -1)"
+          echo "Maestro $installed"
+          case "$installed" in
+            *"$MAESTRO_VERSION"*) ;;
+            *) echo "::warning::Expected Maestro $MAESTRO_VERSION, --version printed: $installed" ;;
+          esac
+
+      - name: Write the flow script
+        run: |
+          cat > "$RUNNER_TEMP/run-flow.sh" <<'SH'
+          #!/bin/bash
+          # run-flow.sh <stage> <flow file> <any|driver>: runs one flow, results in $RESULTS/<stage>-<try>/.
+          # A second try, in a new driver session:
+          #   driver  only when Maestro's driver never came up, so no flow ran
+          #   any     after any failure (the seed: it starts from cleared data, and is not the test)
+          # A failed check of the upgraded app is never retried: a fault that shows only on the first
+          # launch after the update would pass the second time.
+          set -uo pipefail
+          stage="$1"; flow="$2"; retry="$3"
+          # Passed by simctl to the app Maestro launches (in addition to the host time zone).
+          export SIMCTL_CHILD_TZ="$SIM_TIMEZONE"
+          run_maestro() {
+            local dir="$RESULTS/$stage-$1"
+            mkdir -p "$dir"
+            maestro --device "$SIM_UDID" test "$flow" \
+              --format junit \
+              --output "$dir/report.xml" \
+              --test-output-dir "$dir/output" \
+              --debug-output "$dir/debug" 2>&1 | tee "$dir/maestro.log"
+            return "${PIPESTATUS[0]}"
+          }
+          run_maestro 1
+          status=$?
+          [ "$status" -ne 0 ] || exit 0
+          if [ "$retry" != any ]; then
+            grep -q 'IOSDriverTimeoutException' "$RESULTS/$stage-1/maestro.log" || exit "$status"
+            ! grep -qE '\[(Passed|Failed)\]' "$RESULTS/$stage-1/maestro.log" || exit "$status"
+          fi
+          echo "::warning::$stage: first try failed, running it once more in a new driver session"
+          # Maestro can leave the xcodebuild that runs its driver alive; it would compete with the new one.
+          pkill -f 'xcodebuild test-without-building' || true
+          run_maestro 2
+          SH
+
+      - name: Seed data in the live version
+        run: bash "$RUNNER_TEMP/run-flow.sh" 1-tohum new/e2e/upgrade/tohum.yaml any
+
+      # No uninstall and no cleared state: the same as an App Store update.
+      - name: Install the new version over it
+        run: |
+          version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Info.plist"; }
+          installed_app() { xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE_ID" app; }
+          xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" || true
+          old="$(version "$OLD_APP")"
+          new="$(version "$NEW_APP")"
+          before="$(version "$(installed_app)")"
+          xcrun simctl install "$SIM_UDID" "$NEW_APP"
+          after="$(version "$(installed_app)")"
+          echo "Old .app: $old · new .app: $new · installed before: $before · installed now: $after" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$old" != "$new" ] || { echo "::error::Both builds are version $old: this is no update"; exit 1; }
+          [ "$before" = "$old" ] || { echo "::error::Before the update $before was installed, not $old"; exit 1; }
+          [ "$after" = "$new" ] || { echo "::error::After the update $after is installed, not $new"; exit 1; }
+
+      - name: Check the data after the update
+        run: bash "$RUNNER_TEMP/run-flow.sh" 2-dogrulama new/e2e/upgrade/dogrula.yaml driver
+
+      - name: Close the app and check once more
+        run: |
+          xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" || true
+          bash "$RUNNER_TEMP/run-flow.sh" 3-dogrulama-tekrar new/e2e/upgrade/dogrula.yaml driver
+
+      - name: Summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, os, xml.etree.ElementTree as ET
+          print("\n| Aşama | Sonuç | Süre (sn) |")
+          print("|---|---|---|")
+          for path in sorted(glob.glob(os.path.join(os.environ["RESULTS"], "*", "report.xml"))):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  failed = case.find("failure") is not None or case.find("error") is not None
+                  stage = os.path.basename(os.path.dirname(path))
+                  print(f"| {stage} | {'HATA' if failed else 'geçti'} | {case.get('time', '')} |")
+          PY
+
+      - name: Collect simulator logs
+        if: always()
+        run: |
+          mkdir -p "$RESULTS/logs"
+          echo "Screenshots:"; find "$RESULTS" -name '*.png' | sort || true
+          cp -R "$HOME/.maestro/tests" "$RESULTS/logs/maestro-tests" 2>/dev/null || true
+          if [ -n "${SIM_UDID:-}" ]; then
+            xcrun simctl spawn "$SIM_UDID" log show --last 60m --style compact \
+              --predicate 'process == "'"${SCHEME:-Ett}"'"' > "$RESULTS/logs/app.log" 2>&1 || true
+          fi
+          find "$HOME/Library/Logs/DiagnosticReports" -name "${SCHEME:-Ett}*" -exec cp {} "$RESULTS/logs/" \; 2>/dev/null || true
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-upgrade-${{ github.run_number }}-${{ github.run_attempt }}
+          path: ${{ env.RESULTS }}
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Shut down simulator
+        if: always()
+        run: |
+          if [ -n "${SIM_UDID:-}" ]; then
+            xcrun simctl shutdown "$SIM_UDID" || true
+            xcrun simctl delete "$SIM_UDID" || true
+          fi

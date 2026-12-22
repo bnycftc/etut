@@ -1,0 +1,155 @@
+# Güncelleme testi 2/2 (e2e-upgrade.yml): yeni sürüm canlı sürümün üstüne kurulduktan sonra
+# tohum.yaml'ın yazdığı her değeri okur. Hiçbir şeyi değiştirmez ve durumu silmez; iki kez koşar.
+# e2e/config.yaml yalnız e2e/ kökündeki akışları koşar: gecelik koşuda çalışmaz.
+appId: com.bnycftc.etut
+tags:
+  - upgrade
+---
+# Straight to the timer: neither onboarding nor the first-use tips come back.
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: timer-screen
+    timeout: 120000
+- assertNotVisible:
+    id: onboarding-screen
+- assertNotVisible:
+    id: tips-skip
+# The goal on the timer; the share of today's study depends on the day, so only the goal is fixed.
+- assertVisible:
+    id: goal-edit
+    text: "Hedef 2 sa 15 dk · %\\d+"
+- takeScreenshot: dogrula-01-sayac-hedef
+
+# Profile, own exam date and goal.
+- tapOn:
+    id: tab-settings
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: settings-exam-current
+      text: "YKS · Sayısal"
+    timeout: 30000
+- takeScreenshot: dogrula-02-sinav
+- scrollUntilVisible:
+    element:
+      id: settings-exam-date
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- assertVisible:
+    id: settings-exam-date
+    text: "15 Mayıs ${new Date().getFullYear() + 2}"
+- takeScreenshot: dogrula-03-sinav-tarihi
+- scrollUntilVisible:
+    element:
+      id: settings-goal-plus
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- assertVisible:
+    text: "2 sa 15 dk"
+- takeScreenshot: dogrula-04-hedef
+
+# The exam: in the list, then the net on its own screen.
+- tapOn:
+    id: tab-exams
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: exams-add
+    timeout: 30000
+# The end of the page: no centerElement. The row can stop under the tab bar, so scroll once more.
+- scrollUntilVisible:
+    element:
+      id: exam-item-0
+    direction: DOWN
+    timeout: 45000
+- scroll
+- assertVisible:
+    id: exam-item-0
+    text: "TYT, 9 net, .*, Genel.*"
+- takeScreenshot: dogrula-05-deneme-liste
+- tapOn:
+    id: exam-item-0
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: exam-detail-total
+      text: "9"
+    timeout: 30000
+- assertVisible:
+    text: "Türkçe: 10 doğru, 4 yanlış, 9 net"
+- takeScreenshot: dogrula-06-deneme-ayrinti
+
+# The session added by hand. A relaunch leaves the pushed screen for the timer tab.
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: timer-screen
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: open-manual
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: open-manual
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: manual-subject-fizik
+    timeout: 30000
+# The entry's "Sil" names the record: "Sil: Fizik, 22 Aralık 2026 · 14:30, 45 dk". Its id ends in the
+# record's own id. The end of the page: no centerElement.
+- scrollUntilVisible:
+    element:
+      id: "manual-delete-.*"
+    direction: DOWN
+    timeout: 45000
+- assertVisible:
+    id: "manual-delete-.*"
+    text: "Sil: Fizik, \\d+ \\S+ \\d{4} · \\d{2}:\\d{2}, 45 dk"
+- takeScreenshot: dogrula-07-elle-oturum
+
+# The topic mark: exactly one topic of Matematik is done, and it is the seeded one.
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: timer-screen
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: open-topics
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- tapOn:
+    id: open-topics
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: topics-screen
+    timeout: 30000
+- tapOn:
+    id: topics-subject-matematik
+- assertVisible:
+    id: topics-subject-matematik
+    selected: true
+- assertVisible:
+    id: topics-progress
+    text: "%\\d+ · 1/\\d+ konu bitti"
+- scrollUntilVisible:
+    element:
+      id: topic-done-tyt.matematik.temel-kavramlar
+    direction: DOWN
+    centerElement: true
+    timeout: 45000
+- assertVisible:
+    id: topic-done-tyt.matematik.temel-kavramlar
+    selected: true
+- takeScreenshot: dogrula-08-konu
