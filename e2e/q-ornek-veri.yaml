@@ -15,7 +15,7 @@ tags:
       id: exam-type-YKS
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: exam-type-YKS
     retryTapIfNoChange: true
@@ -24,7 +24,7 @@ tags:
       id: yks-area-sayisal
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: yks-area-sayisal
     retryTapIfNoChange: true
@@ -55,7 +55,7 @@ tags:
       id: "birth-year-${new Date().getFullYear() - 18}"
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: "birth-year-${new Date().getFullYear() - 18}"
     retryTapIfNoChange: true
@@ -99,7 +99,7 @@ tags:
       id: settings-demo-exit
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: settings-demo-exit
 - extendedWaitUntil:

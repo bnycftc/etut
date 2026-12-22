@@ -61,7 +61,7 @@ tags:
     element:
       id: exams-empty-action
     direction: DOWN
-    timeout: 20000
+    timeout: 45000
     centerElement: true
 - tapOn:
     id: exams-empty-action

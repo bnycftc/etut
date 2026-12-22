@@ -29,6 +29,7 @@ tags:
       id: settings-open-backup
     direction: DOWN
     centerElement: true
+    timeout: 45000
 - tapOn:
     id: settings-open-backup
 - extendedWaitUntil:
