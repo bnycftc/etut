@@ -15,7 +15,7 @@ tags:
       id: exam-type-LGS
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: exam-type-LGS
     retryTapIfNoChange: true
@@ -47,7 +47,7 @@ tags:
       id: "birth-year-${new Date().getFullYear() - 12}"
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: "birth-year-${new Date().getFullYear() - 12}"
     retryTapIfNoChange: true

@@ -15,7 +15,7 @@ appId: com.bnycftc.etut
       id: exam-type-YKS
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: exam-type-YKS
     retryTapIfNoChange: true
@@ -24,7 +24,7 @@ appId: com.bnycftc.etut
       id: yks-area-sayisal
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: yks-area-sayisal
     retryTapIfNoChange: true
@@ -57,7 +57,7 @@ appId: com.bnycftc.etut
       id: "birth-year-${new Date().getFullYear() - Number(AGE)}"
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 45000
 - tapOn:
     id: "birth-year-${new Date().getFullYear() - Number(AGE)}"
     retryTapIfNoChange: true

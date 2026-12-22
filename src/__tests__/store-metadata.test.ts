@@ -100,11 +100,14 @@ it('no trial or other-platform wording anywhere in the listing or the review not
   }
 });
 
-it('0.5.0 listing names the new features that exist: today’s plan, Plan tab, net calculator, topic detail, iPad', () => {
+it('the description names the new features that exist: today’s plan, Plan tab, net calculator, topic detail, iPad', () => {
   for (const feature of ['Bugünün planı', 'Plan sekmesi', 'Net hesapla', 'Konu detayı', 'iPad']) {
     expect(description).toContain(feature);
-    expect(whatsNew).toContain(feature);
   }
+});
+
+it('0.5.1 what’s new names the official YKS dates', () => {
+  expect(whatsNew).toContain('19-20 Haziran 2027');
 });
 
 it('review notes: a short numbered demo path (1 to 9), no hidden Groups tab, no contact details', () => {

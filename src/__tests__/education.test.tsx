@@ -360,7 +360,11 @@ describe('"Nasıl çalışır"', () => {
 });
 
 describe('the (i) link next to a term', () => {
+  /** Its built-in date is still an estimate (YKS and LGS 2027 are official). */
+  const KPSS: Profile = { ...ADULT, examType: 'KPSS', yksArea: null };
+
   it('"tahmini" on the countdown opens the exam date section; a date of your own has neither', () => {
+    memory.profile = KPSS;
     renderRouter(APP_DIR, { initialUrl: '/' });
     fireEvent.press(screen.getByTestId('countdown-info'));
     expect(screen.getByTestId('guide-screen')).toBeTruthy();
@@ -401,6 +405,7 @@ describe('the (i) link next to a term', () => {
   });
 
   it('is announced as a link that names the term', () => {
+    memory.profile = KPSS;
     renderRouter(APP_DIR, { initialUrl: '/' });
     const link = screen.getByTestId('countdown-info');
     expect(link.props.accessibilityRole).toBe('link');

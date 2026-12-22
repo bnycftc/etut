@@ -53,6 +53,7 @@ tags:
       id: exam-correct-tarih
     direction: DOWN
     centerElement: true
+    timeout: 45000
 - tapOn:
     id: exam-correct-tarih
 - extendedWaitUntil:

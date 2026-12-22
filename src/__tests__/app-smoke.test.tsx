@@ -535,11 +535,12 @@ jest.mock('../storage/kv-store', () => ({
  * Demo mode (storage/demo.ts) on the in-memory store: entering keeps the student's own data aside
  * and writes the real example data (domain/demo-data.ts) in its place; leaving puts it back.
  */
-const mockDemo: { saved: Record<string, unknown> | null } = { saved: null };
+const mockDemo: { saved: Record<string, unknown> | null; fails: boolean } = { saved: null, fails: false };
 jest.mock('../storage/demo', () => ({
   isDemo: () => mockDemo.saved !== null,
   enterDemo: (profile: Profile, now: number) => {
     if (mockDemo.saved === null && memory.active !== null) return 'timer_running';
+    if (mockDemo.fails) throw new Error('disk full');
     if (mockDemo.saved === null) {
       const { sessions, exams, marks, topicStatuses, dailyGoal, netTargets, examDates, active } = memory;
       mockDemo.saved = { sessions, exams, marks, topicStatuses, dailyGoal, netTargets, examDates, active };
@@ -557,6 +558,7 @@ jest.mock('../storage/demo', () => ({
 }));
 beforeEach(() => {
   mockDemo.saved = null;
+  mockDemo.fails = false;
 });
 
 const APP_DIR = './app';
@@ -670,7 +672,7 @@ it('onboarding: a daily goal can be picked (optional) and Başla says what is mi
   fireEvent.press(screen.getByTestId('yks-area-sayisal'));
   expect(screen.queryByTestId('onboarding-missing')).toBeNull();
   fireEvent.press(next());
-  // Step 2: the countdown to the exam, an estimate until the official date is out.
+  // Step 2: the countdown to the exam.
   expect(screen.getByTestId('onboarding-step').props.children).toBe('Adım 2/4');
   expect(screen.getByTestId('onboarding-countdown').props.children).toMatch(/^YKS’ye \d+ gün$/);
   fireEvent.press(next());
@@ -2287,15 +2289,41 @@ describe('exam countdown', () => {
     jest.setSystemTime(Date.parse('2026-10-04T09:00:00Z'));
   });
 
-  it('home shows the days left to the estimated YKS date', () => {
+  it('home shows the days left to the official YKS date, without "tahmini"', () => {
     renderRouter(APP_DIR, { initialUrl: '/' });
     // One muted line; read out as a sentence.
-    expect(screen.getByTestId('countdown').props.children).toBe('YKS · 258 gün · tahmini');
-    expect(screen.getByTestId('countdown').props.accessibilityLabel).toBe('YKS’ye 258 gün, tahmini tarih');
+    expect(screen.getByTestId('countdown').props.children).toBe('YKS · 258 gün');
+    expect(screen.getByTestId('countdown').props.accessibilityLabel).toBe('YKS’ye 258 gün');
+    expect(screen.queryByTestId('countdown-info')).toBeNull();
+    act(() => router.push('/ayarlar'));
+    expect(screen.queryByText('tahmini')).toBeNull();
+    expect(screen.getByTestId('settings-exam-date-info').props.children).toBe(
+      'Bu tarih resmî sınav takviminden; değişirse buradan düzeltebilirsin.',
+    );
+  });
+
+  it('home shows the days left to an estimated date (KPSS 2028) with "tahmini" and its link', () => {
+    memory.profile = { ...ADULT_SAYISAL, examType: 'KPSS', yksArea: null };
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('countdown').props.children).toBe('KPSS · 700 gün · tahmini');
+    expect(screen.getByTestId('countdown').props.accessibilityLabel).toMatch(/ 700 gün, tahmini tarih$/);
     expect(screen.getByTestId('countdown-info')).toBeTruthy();
   });
 
-  it('the student can set the exact date and go back to the estimate', () => {
+  it('after the 2027 exam a date of their own goes back to the estimate', () => {
+    jest.setSystemTime(Date.parse('2027-06-21T09:00:00Z'));
+    memory.examDates.YKS = '2028-06-24';
+    renderRouter(APP_DIR, { initialUrl: '/ayarlar' });
+    expect(screen.getByTestId('settings-exam-date-reset')).toHaveTextContent('Tahmini tarihe dön');
+    fireEvent.press(screen.getByTestId('settings-exam-date-reset'));
+    expect(screen.getByTestId('settings-exam-date').props.children).toBe('17 Haziran 2028');
+    expect(screen.getByText('tahmini')).toBeTruthy();
+    expect(screen.getByTestId('settings-exam-date-info').props.children).toBe(
+      'Bu tarih önceki yılların düzenine göre bir tahmindir; kesin tarih açıklanınca buradan düzeltebilirsin.',
+    );
+  });
+
+  it('the student can set another date and go back to the official one', () => {
     renderRouter(APP_DIR, { initialUrl: '/ayarlar' });
     const invalid = 'Bugün ya da sonrası için GG.AA.YYYY biçiminde bir tarih gir.';
     const input = () => screen.getByTestId('settings-exam-date-input');
@@ -2317,13 +2345,14 @@ describe('exam countdown', () => {
     expect(input().props.value).toBe('');
     expect(screen.getByTestId('settings-exam-date').props.children).toBe('26 Haziran 2027');
     expect(screen.getByText('senin girdiğin tarih')).toBeTruthy();
-    // The tag says it is the student's date; the "tahmin" line is gone.
+    // The tag says it is the student's date; the line about the built-in date is gone.
     expect(screen.queryByTestId('settings-exam-date-info')).toBeNull();
-    expect(screen.getByTestId('settings-exam-date-reset')).toHaveTextContent('Tahmini tarihe dön');
+    expect(screen.getByTestId('settings-exam-date-reset')).toHaveTextContent('Resmî tarihe dön');
     fireEvent.press(screen.getByTestId('settings-exam-date-reset'));
     expect(memory.examDates.YKS).toBeUndefined();
+    expect(screen.getByTestId('settings-exam-date').props.children).toBe('19 Haziran 2027');
     expect(screen.getByTestId('settings-exam-date-info').props.children).toBe(
-      'Bu tarih önceki yılların düzenine göre bir tahmindir; kesin tarih açıklanınca buradan düzeltebilirsin.',
+      'Bu tarih resmî sınav takviminden; değişirse buradan düzeltebilirsin.',
     );
   });
 
@@ -2948,6 +2977,49 @@ describe('Örnek verilerle gez (demo mode)', () => {
     );
     expect(screen.queryByTestId('demo-banner')).toBeNull();
     expect(memory.active?.id).toBe('own');
+  });
+
+  it('settings: a failed switch says so; the message goes when a retry works', async () => {
+    memory.profile = ADULT_SAYISAL;
+    mockDemo.fails = true;
+    renderRouter(APP_DIR, { initialUrl: '/ayarlar' });
+    expect(screen.queryByTestId('settings-demo-failed')).toBeNull();
+    await act(async () => fireEvent.press(screen.getByTestId('settings-demo-enter')));
+    expect(screen.getByTestId('settings-demo-failed').props.children).toBe(
+      'Örnek veriler açılamadı. Kendi kayıtların değişmedi; yeniden dene.',
+    );
+    expect(screen.queryByTestId('demo-banner')).toBeNull();
+    // A retry refused for another reason shows that reason only.
+    const { startSession } = jest.requireActual('../domain/timer');
+    memory.active = startSession('own', 'fizik', Date.now() - 60_000);
+    await act(async () => fireEvent.press(screen.getByTestId('settings-demo-enter')));
+    expect(screen.queryByTestId('settings-demo-failed')).toBeNull();
+    expect(screen.getByTestId('settings-demo-timer-running')).toBeTruthy();
+    memory.active = null;
+    mockDemo.fails = false;
+    await act(async () => fireEvent.press(screen.getByTestId('settings-demo-enter')));
+    expect(screen.getByTestId('timer-start')).toBeTruthy();
+    act(() => router.push('/ayarlar'));
+    fireEvent.press(screen.getByTestId('settings-demo-exit'));
+    expect(screen.queryByTestId('settings-demo-failed')).toBeNull();
+    expect(screen.queryByTestId('settings-demo-timer-running')).toBeNull();
+  });
+
+  it('from onboarding: a failed switch is told in an alert; the profile and answers are saved and the app opens', async () => {
+    mockDemo.fails = true;
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    onboardTo('YKS', year - 18, 'sayisal');
+    await act(async () => fireEvent.press(screen.getByTestId('onboarding-demo')));
+    expect(systemAlert).toHaveBeenCalledTimes(1);
+    expect(lastAlert()).toMatchObject({
+      title: 'Örnek veriler',
+      message: 'Örnek veriler açılamadı. Kendi kayıtların değişmedi; yeniden dene.',
+      buttons: [{ text: 'Tamam' }],
+    });
+    expect(memory.profile).toMatchObject({ examType: 'YKS', yksArea: 'sayisal', birthYear: year - 18 });
+    expect(screen.queryByTestId('onboarding-screen')).toBeNull();
+    expect(screen.getByTestId('timer-start')).toBeTruthy();
+    expect(screen.queryByTestId('demo-banner')).toBeNull();
   });
 
   it('backup is off in demo mode; "delete all" leaves demo mode and keeps the profile', async () => {

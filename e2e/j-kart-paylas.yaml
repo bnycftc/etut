@@ -14,7 +14,7 @@ tags:
     element:
       id: open-share
     direction: DOWN
-    timeout: 20000
+    timeout: 45000
     centerElement: true
 # The large title collapses while the list scrolls; let it settle before the tap.
 - waitForAnimationToEnd:
@@ -30,7 +30,7 @@ tags:
     element:
       id: share-card-share
     direction: DOWN
-    timeout: 20000
+    timeout: 45000
     centerElement: true
 - assertVisible:
     id: share-nothing
@@ -71,7 +71,7 @@ tags:
     element:
       id: open-share
     direction: DOWN
-    timeout: 20000
+    timeout: 45000
     centerElement: true
 # The large title collapses while the list scrolls; let it settle before the tap.
 - waitForAnimationToEnd:

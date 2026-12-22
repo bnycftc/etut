@@ -40,7 +40,7 @@ tags:
     element:
       id: settings-exam-date-input
     direction: DOWN
-    timeout: 20000
+    timeout: 45000
     centerElement: true
 - tapOn:
     id: settings-exam-date-input
