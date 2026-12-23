@@ -95,7 +95,7 @@ function readTopicProgress(): BackupTopicProgress[] {
 
 export function readBackupData(): BackupData {
   return {
-    sessions: allSessions(),
+    sessions: [...allSessions()],
     exams: readExams(),
     topicProgress: readTopicProgress(),
     settings: readSettings(),

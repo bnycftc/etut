@@ -50,6 +50,7 @@ jest.mock('expo-sqlite', () => {
           record.exec.push(sql);
           db.exec(sql);
         },
+        isInTransactionSync: () => db.isTransaction,
         withTransactionSync: (fn: () => void) => {
           db.exec('BEGIN');
           try {

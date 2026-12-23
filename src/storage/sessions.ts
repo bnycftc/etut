@@ -2,6 +2,8 @@ import { normalizeQuestions } from '../domain/questions';
 import type { ClosedPause, CompletedSession, SessionSource } from '../domain/timer';
 import { getDb } from './db';
 
+type Database = ReturnType<typeof getDb>;
+
 interface SessionRow {
   id: string;
   subject_id: string;
@@ -82,11 +84,38 @@ export function firstSessionStartedAt(): number | null {
   return row?.first ?? null;
 }
 
-/** Every stored session, oldest first (backup and CSV export). */
-export function allSessions(): CompletedSession[] {
-  return getDb()
-    .getAllSync<SessionRow>(`SELECT ${COLUMNS} FROM sessions ORDER BY started_at, id`)
-    .map(toSession);
+function readAllSessions(db: Database): CompletedSession[] {
+  return db.getAllSync<SessionRow>(`SELECT ${COLUMNS} FROM sessions ORDER BY started_at, id`).map(toSession);
+}
+
+/**
+ * The last full read of each open database and the state it was read in. Another file (demo mode)
+ * or the same file opened again is another object, so it never sees this copy.
+ */
+const lastRead = new WeakMap<Database, { state: string; sessions: readonly Readonly<CompletedSession>[] }>();
+
+/**
+ * Every stored session, oldest first. Read again only after the database changed; SQLite itself
+ * says so, whatever wrote: `total_changes()` counts the rows this connection inserted, updated or
+ * deleted, `data_version` moves when another connection (a second browser tab) commits.
+ *
+ * Callers share the result: copy it before changing it.
+ */
+export function allSessions(): readonly Readonly<CompletedSession>[] {
+  const db = getDb();
+  // Rows read inside a transaction can still roll back, and `total_changes()` does not go back.
+  if (db.isInTransactionSync()) return readAllSessions(db);
+  const row = db.getFirstSync<{ changes: number; version: number }>(
+    'SELECT total_changes() AS changes, data_version AS version FROM pragma_data_version',
+  );
+  // No answer: never trust the copy.
+  if (row === null) return readAllSessions(db);
+  const state = `${row.changes}|${row.version}`;
+  const last = lastRead.get(db);
+  if (last?.state === state) return last.sessions;
+  const sessions = readAllSessions(db);
+  lastRead.set(db, { state, sessions });
+  return sessions;
 }
 
 /** Most recent sessions added afterwards ("elle"), newest first. */

@@ -76,6 +76,7 @@ jest.mock('expo-sqlite', () => {
         getFirstSync: (sql: string, ...p: unknown[]) => db.prepare(sql).get(...args(p)) ?? null,
         runSync: (sql: string, ...p: unknown[]) => db.prepare(sql).run(...args(p)),
         execSync: (sql: string) => db.exec(sql),
+        isInTransactionSync: () => db.isTransaction,
         withTransactionSync: (fn: () => void) => {
           if (disk.fail?.has(`write ${name}`)) throw new Error(`write ${name} failed`);
           db.exec('BEGIN');
