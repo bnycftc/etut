@@ -4,7 +4,7 @@ Etüt, sınava hazırlanan öğrenciler için bir çalışma sayacı, haftalık 
 
 PLAN
 - Bugünün planı: sayaç ekranında bugün hangi derse, hangi konuya kaç dakika çalışacağın. Başlat’a dokununca sayaç o ders ve konuyla başlar.
-- Plan sekmesi: haftanın planı gün gün. Sınava kalan süreye, konu işaretlerine ve denemelerde yanlış yaptığın konulara göre kurulur; her güne ayırabileceğin süreyi sen belirlersin.
+- Plan sekmesi: haftanın planı gün gün. Sınava kalan süreye, konu işaretlerine ve denemelerde yanlış yaptığın konulara göre kurulur; her güne ayırabileceğin süreyi sen belirler, istediğin güne “Dinlen” dersin.
 
 ÇALIŞMA SAYACI
 - Kronometre ya da pomodoro. Pomodoro sürelerini ve uzun molanın aralığını sen ayarlarsın.
@@ -20,7 +20,8 @@ HEDEF VE GEÇMİŞ
 - Kendinle kıyas: dün bu saate kadar ve geçen hafta bu zamana kadar ne kadar çalıştığın.
 
 KONULAR VE DENEMELER
-- Konu takibi: konu başına süre, "bitti" ve "tekrar lazım" işaretleri, ilerleme yüzdesi.
+- Bugün tekrar: “tekrar lazım” dediğin ve denemede kaçırdığın konular sayaç ekranında sırayla gelir.
+- Konu takibi: konu başına süre, "bitti" ve "tekrar lazım" işaretleri, ilerleme yüzdesi. “Hızlı işaretle” ile bitirdiklerini birkaç dokunuşta girersin.
 - Konu detayı: bir konuya ne kadar çalıştığın, son oturumun ve denemelerde o konudaki yanlış ve boşların; oradan doğrudan başlatırsın.
 - Genel ve branş deneme netlerini gir, net grafiğinde gelişimini izle.
 - Net hesapla: doğru ve yanlış sayılarını yaz, her bölümün neti ve toplam net hemen çıkar; istersen deneme olarak kaydedersin.

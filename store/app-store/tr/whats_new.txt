@@ -1,6 +1,8 @@
 Bu sürümde:
 
-- Sınav tarihi: YKS geri sayımı artık resmî takvime göre (19-20 Haziran 2027).
-- Plan: konu bloğu önce o konuya çalıştığın süreyle, sonra aynı derste konu seçmeden çalıştığın süreyle dolar.
-- Yedekten geri yükleme hatalara karşı daha dayanıklı.
-- Örnek veriler açılamazsa uygulama bunu söyler.
+- Bugün tekrar: “tekrar lazım” dediğin ve denemede kaçırdığın konular sayaç ekranında sırayla gelir.
+- Konular: “Hızlı işaretle” ile bir konuya ve ondan öncekilere birkaç dokunuşta “Bitti” dersin; geri alabilirsin.
+- Plan: her güne “Dinlen” düğmesi.
+- Denemeler: doğru ve yanlış kutuları arasında otomatik geçiş; en çok net kaybettiğin ders; analizde son işareti geri alma.
+- Çok kaydı olanlarda dokunuşlar daha hızlı; çift dokunuş yanlış düğmeye basmaz.
+- “Tüm verileri sil” ve yedekten geri yükleme yarıda kesilse de bir sonraki açılışta toparlanır.
