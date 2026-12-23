@@ -1,6 +1,7 @@
 /**
- * Spaced review queue card: due topics for the active exam, capped at `limit` with a button to
- * reveal the rest. The title counts only today's `limit`, so a long queue does not look like a debt.
+ * Spaced review queue card: due topics for the active exam, capped at `limit` with a button that
+ * reveals up to `MORE_STEP` more per press. The title counts only today's `limit` and the button
+ * has no count, so a long queue does not look like a debt.
  * Renders nothing when no review is due.
  */
 
@@ -20,10 +21,13 @@ import { topicLabel } from './format';
 import { Icon } from './icon';
 import { space, usePalette } from './theme';
 
+/** Topics each press of the button adds. */
+const MORE_STEP = 10;
+
 export function ReviewCard({ limit = 5 }: { limit?: number }) {
   const { profile, dataVersions } = useAppState();
   const c = usePalette();
-  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [extra, setExtra] = useState(0);
   const today = istanbulDayKey(useNow(false, 30_000));
   const queue = useStored(
     `queue|${dataVersions.topics}|${dataVersions.sessions}|${dataVersions.exams}`,
@@ -37,7 +41,7 @@ export function ReviewCard({ limit = 5 }: { limit?: number }) {
   );
   if (due.length === 0) return null;
 
-  const shownDue = showAllReviews ? due : due.slice(0, limit);
+  const shownDue = due.slice(0, limit + extra);
 
   return (
     <Card testID="review-queue">
@@ -69,12 +73,12 @@ export function ReviewCard({ limit = 5 }: { limit?: number }) {
           </Pressable>
         );
       })}
-      {!showAllReviews && due.length > limit ? (
+      {due.length > shownDue.length ? (
         <Button
           testID="review-queue-all"
           kind="secondary"
-          title={tr.reviewQueue.showRest(due.length - limit)}
-          onPress={() => setShowAllReviews(true)}
+          title={tr.reviewQueue.showMore}
+          onPress={() => setExtra(extra + MORE_STEP)}
         />
       ) : null}
     </Card>

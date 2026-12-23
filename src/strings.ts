@@ -763,7 +763,6 @@ export const tr = {
 
   topicPicker: {
     title: 'Konu (isteğe bağlı)',
-    none: 'Konu seçilmedi',
     pick: 'Konu seç',
     change: 'Değiştir',
     close: 'Kapat',
@@ -798,14 +797,14 @@ export const tr = {
 
   /** Spaced review ("tekrar kuyruğu"): the card on Konular and the line on a topic's page. */
   reviewQueue: {
-    /** The topics shown for today; the rest are only on the button. */
+    /** Only the topics shown for today; the button for the rest gives no count. */
     title: (n: number) => `Bugün tekrar: ${n} konu`,
     /** At most two lines on a 390 pt screen. */
     body: 'Tekrar lazım dediğin ve denemede kaçan konular 1, 3, 7 ve 14 gün arayla gelir.',
     /** `Matematik · tekrar lazım dedin`, from the second review on `… · 2. tekrar` */
     line: (subject: string, step: number, reason: 'marked' | 'missed') =>
       `${subject} · ${reason === 'marked' ? 'tekrar lazım dedin' : 'denemede kaçtı'}${step > 0 ? ` · ${step + 1}. tekrar` : ''}`,
-    showRest: (n: number) => `Sıradaki ${n} konuyu da göster`,
+    showMore: 'Daha fazla göster',
     next: 'Sonraki tekrar',
     today: 'Bugün',
   },
