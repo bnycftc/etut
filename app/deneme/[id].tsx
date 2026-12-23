@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ScrollView } from 'react-native';
 
 import { topicName } from '@/domain/curriculum';
 import { examNeedsAnalysis } from '@/domain/exam-analysis';
@@ -9,6 +10,8 @@ import { deleteMockExam, getExamMarks, getMockExam } from '@/storage/mock-exams'
 import { tr } from '@/strings';
 import { Button, Card, Label, Row, Screen, Tag } from '@/ui/components';
 import { formatDay } from '@/ui/format';
+import { useReducedMotion } from '@/ui/motion';
+import { useSettling } from '@/ui/use-settling';
 
 export default function ExamDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -16,6 +19,14 @@ export default function ExamDetailScreen() {
   const exam = useStored(`${id}|${dataVersions.exams}`, () => (id ? getMockExam(id) : null));
   const marks = useStored(`marks|${id}|${dataVersions.exams}`, () => (id ? getExamMarks(id) : []));
   const [confirming, setConfirming] = useState(false);
+  // A double tap on "Sil" must not answer the question that takes its place.
+  const settling = useSettling(confirming);
+  const scrollRef = useRef<ScrollView>(null);
+  const reduceMotion = useReducedMotion();
+  // The question is at the end of the page, partly below what is on screen.
+  useEffect(() => {
+    if (confirming) scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
+  }, [confirming, reduceMotion]);
 
   if (exam === null) {
     return (
@@ -26,7 +37,7 @@ export default function ExamDetailScreen() {
   }
 
   return (
-    <Screen>
+    <Screen ref={scrollRef} ignoreTouches={settling}>
       <Card>
         <Label variant="title">{tr.examKind(exam.kind)}</Label>
         <Label variant="muted">
@@ -116,7 +127,7 @@ export default function ExamDetailScreen() {
           <Button kind="secondary" title={tr.common.cancel} onPress={() => setConfirming(false)} />
         </Card>
       ) : (
-        <Button kind="secondary" title={tr.common.delete} onPress={() => setConfirming(true)} />
+        <Button kind="dangerSoft" title={tr.common.delete} onPress={() => setConfirming(true)} />
       )}
     </Screen>
   );

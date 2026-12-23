@@ -490,8 +490,8 @@ export const tr = {
 
   timer: {
     today: 'Bugün',
-    /** Next to today's total when today's sessions have a question count (never a rate per hour). */
-    todayQuestions: (n: number) => `· ${n} soru`,
+    /** Under or after today's total when today's sessions have a question count (never a rate per hour). */
+    todayQuestions: (n: number) => `${n} soru`,
     history: 'Geçmiş',
     pickSubject: 'Ders seç',
     /** After the recently studied subjects: shows the rest of the list. */
@@ -587,10 +587,10 @@ export const tr = {
     met: 'Bugünkü hedefini tutturdun.',
     set: 'Günlük hedef koy',
     streak: (days: number) => `Seri: ${days} gün`,
-    /** The compact streak badge on the timer's "Bugün" card (read out as `streak`). */
+    /** The compact streak badge on the timer's "Bugün" card (read out as `streakA11y`). */
     streakBadge: (days: number) => `${days} gün`,
-    /** Under the badge: the rule, never a warning (one missed day a week keeps the streak). */
-    restRule: 'Haftada 1 dinlenme günü hakkın var',
+    /** The badge read out with the rule, never a warning (one missed day a week keeps the streak). */
+    streakA11y: (days: number) => `Seri: ${days} gün. Haftada 1 dinlenme günü hakkın var.`,
     restUsed: 'Bu haftaki dinlenme günün kullanıldı.',
     restFree: 'Bu hafta 1 dinlenme günü hakkın var.',
     turnOff: 'Hedefi kapat',
@@ -1690,7 +1690,7 @@ export const tr = {
     /** Once, in the summary of the session that reached the daily goal: positive, no streak talk. */
     goalReached: finishGoalReached,
     /** After today's total on the summary's muted line: "Bugün 3 sa 5 dk · hedef 3 sa". */
-    todayGoal: (goal: string) => `· hedef ${goal}`,
+    todayGoal: (goal: string) => `hedef ${goal}`,
     undo: 'Geri al',
     undoHint: 'Kaydı siler, sayaç kaldığı yerden devam eder.',
     /** "Geri al" after a topic chip below was tapped: the mark goes back too. */

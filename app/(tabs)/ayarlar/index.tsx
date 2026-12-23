@@ -280,7 +280,7 @@ export default function SettingsScreen() {
             <Label variant="small">{tr.settings.examChangeInfo}</Label>
             {/* Example data (demo mode): the profile is the student's own; it is not changed from here. */}
             {demo ? (
-              <Label testID="settings-exam-demo-locked" style={{ color: c.danger }}>
+              <Label testID="settings-exam-demo-locked" variant="muted">
                 {tr.demo.examLocked}
               </Label>
             ) : null}

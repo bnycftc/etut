@@ -92,19 +92,23 @@ export default function TopicDetailScreen() {
             {formatStudyTime(stats.totalMinutes * 60_000)}
           </Label>
         </Row>
-        <Label variant="small" testID="topic-detail-session-count">
-          {tr.topicDetail.sessionCount(stats.sessionCount)}
-        </Label>
+        {stats.sessionCount > 0 ? (
+          <Label variant="small" testID="topic-detail-session-count">
+            {tr.topicDetail.sessionCount(stats.sessionCount)}
+          </Label>
+        ) : null}
         <Row>
           <Label style={{ flex: 1 }}>{tr.topicDetail.lastStudied}</Label>
           <Label testID="topic-detail-last">
             {stats.lastStudiedAt === null ? tr.topicDetail.never : formatDay(istanbulDayKey(stats.lastStudiedAt))}
           </Label>
         </Row>
-        <Row>
-          <Label style={{ flex: 1 }}>{tr.topicDetail.wrongBlank}</Label>
-          <Label testID="topic-detail-misses">{tr.topicDetail.wrongBlankValue(stats.wrong, stats.blank)}</Label>
-        </Row>
+        {stats.examCount > 0 ? (
+          <Row>
+            <Label style={{ flex: 1 }}>{tr.topicDetail.wrongBlank}</Label>
+            <Label testID="topic-detail-misses">{tr.topicDetail.wrongBlankValue(stats.wrong, stats.blank)}</Label>
+          </Row>
+        ) : null}
         <Label variant="small">{tr.topicDetail.examCount(stats.examCount)}</Label>
       </Card>
 

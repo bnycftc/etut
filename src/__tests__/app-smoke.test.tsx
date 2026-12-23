@@ -811,14 +811,14 @@ describe('the moment after Bitir', () => {
     const savedTexts = saved.findAll((n) => typeof n.type === 'string' && typeof n.props.children === 'string');
     expect(savedTexts.map((n) => n.props.children)).toEqual(['Kaydedildi', '30 dk']);
     expect(StyleSheet.flatten(savedTexts[1].props.style)).toMatchObject({ fontSize: 40, fontWeight: '800' });
-    expect(screen.getByTestId('finish-detail').props.children).toBe('Fizik çalıştın · Hedef: %0 → %50');
+    expect(screen.getByTestId('finish-detail').props.children).toBe('Fizik çalıştın\u00a0· Hedef: %0 → %50');
     expect(screen.queryByTestId('finish-goal-reached')).toBeNull();
     // One hero number and one ring on the card: today's total steps down to the muted line, the
     // ring shows the day's share of the goal (and still opens the goal sheet).
     expect(displayTexts()).toEqual(['30 dk']);
     expect(screen.getByTestId('today-total').props.children).toBe('30 dk');
     expect(StyleSheet.flatten(screen.getByTestId('today-total').props.style)).toMatchObject({ fontSize: 15 });
-    expect(todayLine()).toEqual(['Bugün', '30 dk', '· hedef 1 sa']);
+    expect(todayLine()).toEqual(['Bugün', '30 dk', '·', 'hedef 1 sa']);
     expect(screen.getAllByTestId('goal-ring')).toHaveLength(1);
     expect(screen.getByTestId('goal-ring').props.accessibilityValue).toEqual({ text: '%50' });
     expect(screen.queryByTestId('goal-edit')).toBeNull();
@@ -922,7 +922,7 @@ describe('the moment after Bitir', () => {
     expect(screen.UNSAFE_getByProps({ name: 'checkmark.seal.fill' })).toBeTruthy(); // exactly one
     expect(ringColour()).toBe(LIGHT.success);
     expect(displayTexts()).toEqual(['31 dk']);
-    expect(todayLine()).toEqual(['Bugün', '31 dk', '· hedef 30 dk']);
+    expect(todayLine()).toEqual(['Bugün', '31 dk', '·', 'hedef 30 dk']);
     // Başla: the summary goes, today's total is the card's big number again with the goal line.
     fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
     expect(screen.queryByTestId('finish-summary')).toBeNull();
@@ -976,7 +976,7 @@ describe('the moment after Bitir', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
     jump(5 * 60_000);
     fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
-    expect(screen.getByTestId('finish-detail').props.children).toBe('Fizik çalıştın · Hedef: %0 → %2');
+    expect(screen.getByTestId('finish-detail').props.children).toBe('Fizik çalıştın\u00a0· Hedef: %0 → %2');
   });
 
   it('"Geri al" right after an accidental Bitir brings the session back and removes the record', () => {
@@ -2161,6 +2161,29 @@ describe('mock exam entry, editing and charts', () => {
     expect(screen.queryByTestId('exam-detail-rounding')).toBeNull();
   });
 
+  it.each(['/deneme/e1', '/elle-ekle', '/gecmis'] as const)('%s: a double tap on "Sil" asks and does not delete', (initialUrl) => {
+    jest.useFakeTimers();
+    mockSettling.on = true;
+    const startedAt = Date.now() - 2 * 3_600_000;
+    memory.exams = [TYT_E1];
+    memory.sessions = [
+      { id: 's1', subjectId: 'fizik', topicId: null, startedAt, endedAt: startedAt + 1_800_000, pauses: [], durationMs: 1_800_000, source: initialUrl === '/gecmis' ? 'timer' : 'manual' },
+    ];
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    act(() => router.push(initialUrl));
+    if (initialUrl === '/gecmis') fireEvent.press(screen.getByTestId(/^history-sessions-/));
+    const tapDelete = () => fireEvent.press(screen.getByRole('button', { name: /^Sil/ }));
+    const left = () => memory.exams.length + memory.sessions.length;
+    tapDelete();
+    // The second tap lands on the "Sil" of the question.
+    expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeTruthy();
+    tapDelete();
+    expect(left()).toBe(2);
+    act(() => jest.advanceTimersByTime(400));
+    tapDelete();
+    expect(left()).toBe(1);
+  });
+
   it('exam detail: LGS section nets that do not add up to the total get a note', () => {
     memory.profile = { ...ADULT_SAYISAL, examType: 'LGS', yksArea: null };
     const s = (sectionId: string, questions: number, correct: number, wrong: number) => ({ sectionId, questions, correct, wrong });
@@ -2522,13 +2545,30 @@ describe('goal, streak and "dünkü sen"', () => {
     memory.dailyGoal = 60;
     renderRouter(APP_DIR, { initialUrl: '/' });
     expect(screen.getByTestId('goal-progress').props.children).toBe('Bugünkü hedefini tutturdun.');
-    expect(screen.getByTestId('streak').props.accessibilityLabel).toBe('Seri: 3 gün');
+    expect(screen.getByTestId('streak').props.accessibilityLabel).toMatch(/^Seri: 3 gün\./);
     expect(screen.getByTestId('compare-yesterday').props.children).toBe('1 sa');
     expect(screen.getByTestId('compare-last-week').props.children).toBe('30 dk');
     expect(screen.getByTestId('compare-line')).toHaveTextContent(
       'Dün bu saate kadar 1 sa · Geçen hafta bu zamana kadar 30 dk',
     );
-    expect(screen.getByText('1 sa elle eklendi')).toBeTruthy();
+    expect(screen.getByTestId('today-parts').props.children).toBe('1 sa elle eklendi');
+  });
+
+  it("today's questions and manual time share one line under the total, with no loose separator", () => {
+    memory.sessions = memory.sessions.map((s) => (s.id === 'wed' ? { ...s, questions: 73 } : s));
+    const both = renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('today-total').props.children).toBe('1 sa');
+    expect(screen.getByTestId('today-parts').props.children).toBe('73 soru\u00a0· 1 sa elle eklendi');
+    both.unmount();
+
+    memory.sessions = memory.sessions.map((s) => (s.id === 'wed' ? { ...s, source: 'timer' } : s));
+    const questions = renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('today-parts').props.children).toBe('73 soru');
+    questions.unmount();
+
+    memory.sessions = [];
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.queryByTestId('today-parts')).toBeNull();
   });
 
   /** The colour of the goal ring's first arc (the ring is hidden from screen readers). */
@@ -2581,14 +2621,15 @@ describe('goal, streak and "dünkü sen"', () => {
     expect(ringColour()).toBe(LIGHT.success);
   });
 
-  it('the streak is a compact badge with the rest-day rule, without flame or loss language', () => {
+  it('the streak is a compact badge that says and opens the rest-day rule, without flame or loss language', () => {
     memory.dailyGoal = 60;
     renderRouter(APP_DIR, { initialUrl: '/' });
     const badge = screen.getByTestId('streak');
-    expect(badge.props.accessibilityLabel).toBe('Seri: 3 gün');
+    expect(badge.props.accessibilityRole).toBe('link');
+    expect(badge.props.accessibilityLabel).toBe('Seri: 3 gün. Haftada 1 dinlenme günü hakkın var.');
     expect(badge).toHaveTextContent('3 gün', { exact: true });
-    expect(screen.getByTestId('streak-rest').props.children).toBe('Haftada 1 dinlenme günü hakkın var');
-    expect(screen.getByTestId('streak-info')).toBeTruthy();
+    // 18 pt text (15 pt font) in 4 pt padding: the touch area reaches 44 pt.
+    expect(18 + 2 * 4 + badge.props.hitSlop.top + badge.props.hitSlop.bottom).toBeGreaterThanOrEqual(44);
     expect(screen.queryByText(/bozul|kaybet|kaçır/i)).toBeNull();
   });
 
@@ -2617,11 +2658,10 @@ describe('goal, streak and "dünkü sen"', () => {
     fireEvent.press(screen.getByTestId('goal-sheet-done'));
     expect(screen.queryByTestId('goal-sheet')).toBeNull();
     // Still on the timer screen, now with progress. No day met 3 sa 15 dk yet: no streak badge
-    // (never a "0 gün") and no rest-day rule under it.
+    // (never a "0 gün").
     expect(screen.getByTestId('timer-start')).toBeTruthy();
     expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 3 sa 15 dk · %30');
     expect(screen.queryByTestId('streak')).toBeNull();
-    expect(screen.queryByTestId('streak-rest')).toBeNull();
     fireEvent.press(screen.getByTestId('goal-edit'));
     fireEvent.press(screen.getByTestId('goal-sheet-off'));
     expect(memory.dailyGoal).toBeNull();
@@ -3463,10 +3503,22 @@ describe('accessibility text sizes (iOS Larger Text)', () => {
     });
     fireEvent.press(screen.getByRole('button', { name: 'Bitir' }));
     expect(directions(screen.getByTestId('goal-ring'))[0]).toBe(direction);
-    // "Geri al" has a line of its own at the end of the summary.
+    // "Geri al" is at the end of the subject's line; at the large size on a line of its own, last.
     expect(directions(screen.getByTestId('finish-undo'))[0]).toBe('row');
+    const summary = screen.getByTestId('finish-summary');
+    const ids = summary
+      .findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string')
+      .map((n) => n.props.testID as string);
+    expect(ids.indexOf('finish-undo') < ids.indexOf('finish-questions-input')).toBe(fontScale === 1);
     // At any size VoiceOver reads the saved time as one element.
     expect(screen.getByTestId('timer-saved').props.accessibilityLabel).toBe('Kaydedildi: 2 dk');
+    if (fontScale === 1) {
+      // Its place stays when it goes, so the detail beside it does not wrap anew and move what is below.
+      fireEvent(screen.getByTestId('finish-undo-slot'), 'layout', { nativeEvent: { layout: { width: 74, height: 36 } } });
+      act(() => jest.advanceTimersByTime(UNDO_FINISH_MS + 1000));
+      expect(screen.queryByTestId('finish-undo')).toBeNull();
+      expect(StyleSheet.flatten(screen.getByTestId('finish-undo-slot').props.style)).toEqual({ width: 74 });
+    }
   });
 
   it.each([
@@ -4617,6 +4669,26 @@ describe('timer and data safety', () => {
     expect(memory.sessions).toHaveLength(1);
   });
 
+  it.each(['away-credit', 'away-dismiss'])('a double tap on %s of the away card does not press Mola or Bitir', (answer) => {
+    mockSettling.on = true;
+    const from = listenersFrom();
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    start();
+    const startedAt = memory.active!.startedAt;
+    away(from, startedAt + MIN, startedAt + 31 * MIN);
+    act(() => jest.advanceTimersByTime(400));
+    fireEvent.press(screen.getByTestId(answer));
+    expect(screen.queryByTestId('away-title')).toBeNull();
+    // The card is gone: the second tap lands on what moved up into its place.
+    fireEvent.press(screen.getByTestId('timer-pause'));
+    expect(screen.queryByTestId('timer-resume')).toBeNull();
+    finish();
+    expect(memory.sessions).toHaveLength(0);
+    act(() => jest.advanceTimersByTime(400));
+    finish();
+    expect(memory.sessions).toHaveLength(1);
+  });
+
   it('a double tap on the absence answer does not answer the 10-hour question that follows', () => {
     mockSettling.on = true;
     const from = listenersFrom();
@@ -5195,7 +5267,7 @@ describe('ders karnesi, soru sayısı, ders hedefi, aylık görünüm', () => {
     expect(screen.getByLabelText('Kaç soru çözdün? (isteğe bağlı)')).toBeTruthy();
     // Today's line counts it next to the time (never as a rate).
     expect(screen.getByTestId('today-total').props.children).toBe('30 dk');
-    expect(screen.getByTestId('today-questions').props.children).toBe('· 35 soru');
+    expect(screen.getByTestId('today-questions').props.children).toBe('35 soru');
   });
 
   it('the question count is saved as typed, silently; an emptied box or a too large number clears it', () => {
