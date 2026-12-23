@@ -94,6 +94,13 @@ export function defaultAvailability(dailyGoalMin: number | null): Availability {
   return { 0: 120, 1: 120, 2: 120, 3: 120, 4: 120, 5: 180, 6: 180 };
 }
 
+/** Minutes a day gets when "Dinlen" is switched off without an earlier value; never 0. */
+export function defaultStudyMinutes(day: Weekday, dailyGoalMin: number | null): number {
+  const week = defaultAvailability(dailyGoalMin);
+  // With a goal Sunday is off by default: it gets the goal like the other days.
+  return week[day] > 0 ? week[day] : week[0];
+}
+
 /** Phase from the days left to the exam: enough time to learn, then mixed, then review. */
 export function phaseFor(daysLeft: number | null): PlanPhase {
   if (daysLeft === null || daysLeft > 180) return 'learn';

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { topicOfSubject } from '@/domain/curriculum';
@@ -7,6 +7,7 @@ import {
   buildManualSession,
   durationFields,
   earliestManualDay,
+  fieldProblem,
   justFinishedStart,
   MANUAL_DURATION_CHIPS,
   MANUAL_MIN_MS,
@@ -35,6 +36,8 @@ import { usePalette } from '@/ui/theme';
 import { TopicPicker } from '@/ui/topic-picker';
 
 const RECENT_LIMIT = 10;
+/** The second tap of a double tap on Ekle: the form is already empty and would show an error. */
+const DOUBLE_TAP_MS = 800;
 
 /** `11:15` (Istanbul time). */
 function clockLabel(ms: number): string {
@@ -92,28 +95,30 @@ export default function ManualEntryScreen() {
   // It ends before now: another record (usually the timer session just saved) is in the way.
   const shownMoved = shownStart !== null && durationMs !== null && shownStart + durationMs < now - (now % MANUAL_MIN_MS);
 
+  const addedAt = useRef(0);
   const add = () => {
+    const now = Date.now();
+    const sinceAdded = now - addedAt.current;
+    // Below 0: the clock was set back; that is not a double tap.
+    if (sinceAdded >= 0 && sinceAdded < DOUBLE_TAP_MS) return;
     setAttempt((n) => n + 1);
     setMessage(null);
-    const now = Date.now();
     // Read again at the tap: the span shown above can be up to a minute old.
     const taken = (): TimeSpan[] => {
       const spans = sessionsOverlapping(dayStartMs(earliestManualDay(now)), now);
       return active === null ? spans : [...spans, { startedAt: active.startedAt, endedAt: now }];
     };
-    const startMs =
-      durationMs === null
-        ? null
-        : justFinished
-          ? justFinishedStart(now, durationMs, taken())
-          : parseStartTime(day, startH, startM);
+    // With "Az önce bitti" there is no start field: only the duration can be wrong.
+    const startMs = justFinished
+      ? justFinishedStart(now, durationMs ?? 0, taken())
+      : parseStartTime(day, startH, startM);
     if (durationMs !== null && justFinished && startMs === null) {
       // No free span of this length in the last days: the hint below says what to change.
       setError('overlap');
       return;
     }
     if (startMs === null || durationMs === null) {
-      setError('invalid');
+      setError(justFinished ? 'duration' : fieldProblem(startMs, durationMs));
       return;
     }
     const questions = parseQuestionCount(questionsText);
@@ -130,6 +135,7 @@ export default function ManualEntryScreen() {
     if (problem !== null) return;
     const session = buildManualSession(newId(), input);
     saveSession(session, now);
+    addedAt.current = now;
     syncFinishedSession(session, now);
     notifyDataChanged('sessions');
     setMessage(tr.manual.added(formatDuration(durationMs)));

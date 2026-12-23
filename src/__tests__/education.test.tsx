@@ -53,6 +53,9 @@ jest.mock('../strings', () => {
   };
 });
 
+// Most tests press Bitir right after Başla, as no finger can: the double-tap guard is off for them.
+jest.mock('../ui/use-settling', () => ({ useSettling: () => false }));
+
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: async () => {},
   deactivateKeepAwake: async () => {},

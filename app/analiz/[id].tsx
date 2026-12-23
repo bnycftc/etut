@@ -23,7 +23,7 @@ import { announce } from '@/ui/feedback';
 import { formatDay } from '@/ui/format';
 import { Icon } from '@/ui/icon';
 import { useReducedMotion } from '@/ui/motion';
-import { space, usePalette } from '@/ui/theme';
+import { space, useLargeText, usePalette } from '@/ui/theme';
 
 type Counts = { wrong: number; blank: number };
 /** sectionId → topicId → counts, in the order the topics were added. */
@@ -69,12 +69,15 @@ export default function ExamAnalysisScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { dataVersions, notifyDataChanged } = useAppState();
   const c = usePalette();
+  const large = useLargeText();
   const exam = useStored(`${id}|${dataVersions.exams}`, () => (id ? getMockExam(id) : null));
   // Read once per exam change, so the chips do not move under the finger while tagging.
   const pastMarks = useStored(`${dataVersions.exams}`, () => listAllMarks());
   const savedMarks = useStored(`${id}|${dataVersions.exams}`, () => (id ? toDraft(getExamMarks(id)) : {}));
   const [draft, setDraft] = useState<Draft>(savedMarks);
   const [picked, setPicked] = useState<Record<string, MarkKind>>({});
+  // Marks added on this screen per lesson, in order, for "Son işareti geri al".
+  const [added, setAdded] = useState<Record<string, { topicId: string; kind: MarkKind }[]>>({});
   const [details, setDetails] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, MarkError>>({});
   // undefined: nothing tapped yet (use the default open section); null: all closed.
@@ -148,6 +151,14 @@ export default function ExamAnalysisScreen() {
   };
 
   const setCount = (sectionId: string, topicId: string, field: keyof Counts, value: number) => {
+    const more = value > (draft[sectionId]?.[topicId]?.[field] ?? 0);
+    setAdded((prev) => {
+      const list = prev[sectionId] ?? [];
+      if (more) return { ...prev, [sectionId]: [...list, { topicId, kind: field }] };
+      // A mark taken back (also with − under "Ayrıntı") can no longer be undone.
+      const at = list.findLastIndex((m) => m.topicId === topicId && m.kind === field);
+      return at < 0 ? prev : { ...prev, [sectionId]: list.filter((_, i) => i !== at) };
+    });
     setDraft((prev) => {
       const section = { ...(prev[sectionId] ?? {}) };
       const next = { ...(section[topicId] ?? { wrong: 0, blank: 0 }), [field]: Math.max(0, value) };
@@ -218,6 +229,19 @@ export default function ExamAnalysisScreen() {
             .filter((topicId) => !known.has(topicId))
             .map((topicId) => ({ id: topicId, name: topicName(topicId) ?? tr.analysis.unknownTopic })),
         ];
+        const lastAdded = added[s.sectionId]?.at(-1);
+        const undoLast = () => {
+          if (lastAdded === undefined) return;
+          const { topicId, kind: undone } = lastAdded;
+          const counts = tagged[topicId] ?? { wrong: 0, blank: 0 };
+          const next = { ...counts, [undone]: Math.max(0, counts[undone] - 1) };
+          setCount(s.sectionId, topicId, undone, next[undone]);
+          announce(
+            tr.analysis.undone(
+              tr.analysis.topicA11y(topicName(topicId) ?? tr.analysis.unknownTopic, next.wrong, next.blank),
+            ),
+          );
+        };
         const hasTags = Object.keys(tagged).length > 0;
         const open = activeSection === s.sectionId;
         const detailsOpen = hasTags && details[s.sectionId] === true;
@@ -271,9 +295,26 @@ export default function ExamAnalysisScreen() {
                   </ChipRow>
                 ) : null}
                 {/* Was the "Konu ekle" button (same id): the chips below are always shown now. */}
-                <Label variant="small" testID={`analysis-add-topic-${s.sectionId}`}>
-                  {room ? tr.analysis.tapHint(kind) : tr.analysis.allTagged(kind)}
-                </Label>
+                <View
+                  style={large ? { gap: space.sm } : { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 }}>
+                  <Label variant="small" testID={`analysis-add-topic-${s.sectionId}`} style={large ? undefined : { flex: 1 }}>
+                    {room ? tr.analysis.tapHint(kind) : tr.analysis.allTagged(kind)}
+                  </Label>
+                  {/* The line keeps its height without the button, so the chips below do not move (large text: stacked). */}
+                  {lastAdded !== undefined ? (
+                    <Button
+                      compact
+                      testID={`analysis-undo-${s.sectionId}`}
+                      kind="secondary"
+                      title={tr.analysis.undo}
+                      accessibilityLabel={tr.analysis.undoA11y(
+                        topicName(lastAdded.topicId) ?? tr.analysis.unknownTopic,
+                        lastAdded.kind,
+                      )}
+                      onPress={undoLast}
+                    />
+                  ) : null}
+                </View>
                 <ChipRow>
                   {chips.map((t) => {
                     const counts = tagged[t.id] ?? { wrong: 0, blank: 0 };

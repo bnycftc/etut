@@ -20,6 +20,9 @@ export const MANUAL_DURATION_CHIPS = [15, 30, 45, 60, 90] as const;
 
 export type ManualEntryError =
   | 'invalid'
+  | 'start'
+  | 'duration'
+  | 'start_and_duration'
   | 'too_short'
   | 'too_long'
   | 'too_old'
@@ -128,6 +131,12 @@ export function justFinishedStart(now: number, durationMs: number, existing: rea
 /** The hours and minutes field texts of a whole-minute duration (a duration chip fills them). */
 export function durationFields(minutes: number): { hours: string; minutes: string } {
   return { hours: String(Math.floor(minutes / 60)), minutes: String(minutes % 60) };
+}
+
+/** Which of the two parsed fields is missing or wrong (`null` = not a valid value). An empty duration is 0. */
+export function fieldProblem(startMs: number | null, durationMs: number | null): ManualEntryError | null {
+  if (startMs === null) return durationMs === null || durationMs === 0 ? 'start_and_duration' : 'start';
+  return durationMs === null ? 'duration' : null;
 }
 
 /** Hours + minutes fields → milliseconds; `null` if invalid. Empty fields count as 0. */

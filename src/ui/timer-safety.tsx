@@ -104,7 +104,8 @@ export function awayCardText(session: ActiveSession): { title: string; body: str
 export function useFinishCheck(onFinish: (options?: FinishOptions) => void): {
   request: () => void;
   prompt: ReactNode;
-  open: boolean;
+  /** The question on screen; `null` = none. */
+  open: 'away' | 'long' | null;
 } {
   const app = useAppState();
   const active = app.active;
@@ -185,7 +186,7 @@ export function useFinishCheck(onFinish: (options?: FinishOptions) => void): {
         />
       </View>
     );
-  return { request, prompt, open: prompt !== null };
+  return { request, prompt, open: prompt === null ? null : shown };
 }
 
 /** Ayarlar: keep the screen on (default off), and what leaving the app means (default: count). */

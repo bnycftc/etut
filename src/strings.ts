@@ -414,8 +414,9 @@ export const tr = {
   weekdayShort: (index: number) => weekdaysShort[index] ?? '',
   /** `4 Ekim 2026` */
   longDate: (y: number, m: number, d: number) => `${d} ${months[m - 1] ?? ''} ${y}`,
+  /** `45 dk`, `1 sa 20 dk`, a whole hour `3 sa`. */
   durationHm: (hours: number, minutes: number) =>
-    hours > 0 ? `${hours} sa ${minutes} dk` : `${minutes} dk`,
+    hours === 0 ? `${minutes} dk` : minutes === 0 ? `${hours} sa` : `${hours} sa ${minutes} dk`,
 
   common: {
     back: 'Geri',
@@ -529,7 +530,7 @@ export const tr = {
       'Sayacı açmayı unuttuysan çalıştığın süreyi sonradan ekle. Bu kayıtlar her yerde “elle” etiketiyle görünür.',
     subject: 'Ders',
     day: 'Gün',
-    start: 'Başlangıç (Türkiye saati)',
+    start: 'Başlangıç saati (zorunlu, Türkiye saati)',
     duration: 'Süre',
     hour: 'Saat',
     minute: 'Dakika',
@@ -557,6 +558,9 @@ export const tr = {
     placeholders: { startHour: 'ör. 14', startMinute: 'ör. 30', durationHours: 'ör. 1', durationMinutes: 'ör. 45' },
     errors: {
       invalid: 'Başlangıç saatini ve süreyi kontrol et.',
+      start: 'Başlangıç saati eksik ya da yanlış: 00.00 ile 23.59 arasında bir saat yaz.',
+      duration: 'Süre yanlış: dakika kutusuna en fazla 59 yaz.',
+      start_and_duration: 'Başlangıç saati ve süre eksik ya da yanlış: ikisini de yaz.',
       too_old: 'Yalnız son 7 gün için süre eklenebilir.',
       too_short: 'Süre en az 1 dakika olmalı.',
       too_long: 'Tek kayıt en fazla 10 saat olabilir.',
@@ -687,9 +691,12 @@ export const tr = {
     /** Days left to the exam from today (0 on every exam day), as on the timer screen. */
     daysLeft: (n: number) => (n < 0 ? 'Sınav tarihi geçti' : n === 0 ? 'Sınav günü bugün' : `Sınava ${n} gün`),
     availability: 'Müsait olduğun süre',
-    availabilityInfo: 'Her gün çalışabileceğin süreyi seç; plan bu sürelere göre kurulur. 25 dakikanın altındaki gün dinlenme günü olur.',
+    availabilityInfo: 'Her gün çalışabileceğin süreyi seç; plan bu sürelere göre kurulur. Kısa günde tek kısa çalışma olur; “Dinlen” dediğin gün plan boş kalır.',
     availabilityValue: (minutes: number) => (minutes === 0 ? 'Dinlenme' : `${minutes} dk`),
     availabilityA11y: (day: string) => `${day} müsait süre`,
+    /** The per-day switch: on = no study that day. */
+    restSwitch: 'Dinlen',
+    restSwitchA11y: (day: string) => `${day}: dinlen`,
     refresh: 'Planı yenile',
     refreshed: 'Plan yenilendi',
     rest: 'Bugün dinlenme günü: planında bugün için çalışma yok. Yine de çalışmak istersen bir ders seçip başlayabilirsin.',
@@ -791,12 +798,14 @@ export const tr = {
 
   /** Spaced review ("tekrar kuyruğu"): the card on Konular and the line on a topic's page. */
   reviewQueue: {
+    /** The topics shown for today; the rest are only on the button. */
     title: (n: number) => `Bugün tekrar: ${n} konu`,
-    body: 'Tekrar lazım dediğin ve son denemelerde kaçırdığın konular 1, 3, 7 ve 14 gün arayla geri gelir.',
-    /** `2. tekrar · denemede kaçtı` */
-    line: (step: number, reason: 'marked' | 'missed') =>
-      `${step + 1}. tekrar · ${reason === 'marked' ? 'tekrar lazım' : 'denemede kaçtı'}`,
-    showAll: (n: number) => `Hepsini göster (${n})`,
+    /** At most two lines on a 390 pt screen. */
+    body: 'Tekrar lazım dediğin ve denemede kaçan konular 1, 3, 7 ve 14 gün arayla gelir.',
+    /** `Matematik · tekrar lazım dedin`, from the second review on `… · 2. tekrar` */
+    line: (subject: string, step: number, reason: 'marked' | 'missed') =>
+      `${subject} · ${reason === 'marked' ? 'tekrar lazım dedin' : 'denemede kaçtı'}${step > 0 ? ` · ${step + 1}. tekrar` : ''}`,
+    showRest: (n: number) => `Sıradaki ${n} konuyu da göster`,
     next: 'Sonraki tekrar',
     today: 'Bugün',
   },
@@ -885,7 +894,7 @@ export const tr = {
     edit: 'Düzenle',
     editTitle: 'Denemeyi düzenle',
     editNote:
-      'Konu işaretlerin korunur. Yanlış ya da boş sayısı işaretlediklerinin altına inen dersin işaretleri silinir. Deneme türünü (Genel/Branş) ya da branşı değiştirirsen formda kalmayan derslerin işaretleri de silinir; sınavı değiştirirsen hepsi silinir. İşaret silinirse analiz yeniden bekler.',
+      'Bir dersin yanlış ya da boş sayısını azaltırsan o dersin konu işaretleri silinebilir. Türü ya da branşı değiştirirsen formdan çıkan derslerin, sınavı değiştirirsen bütün derslerin işaretleri silinir.',
     prevField: '‹ Önceki',
     nextField: 'Sonraki ›',
     prevFieldA11y: 'Önceki kutu',
@@ -996,6 +1005,10 @@ export const tr = {
     detailsHide: 'Ayrıntıyı gizle',
     detailsA11y: (section: string, open: boolean) => `${section}: ${open ? 'ayrıntıyı gizle' : 'ayrıntıyı göster'}`,
     detailsNote: 'Fazla işaretlediysen − ile azalt.',
+    /** Next to the chips: takes back the last mark added in this lesson. */
+    undo: 'Son işareti geri al',
+    undoA11y: (topic: string, kind: MarkKind) => `Son işareti geri al: ${topic}, 1 ${kind === 'wrong' ? 'yanlış' : 'boş'}`,
+    undone: (topic: string) => `Geri alındı. ${topic}`,
     nothing: 'Bu denemede yanlış ya da boş yok; analiz edecek bir şey kalmadı.',
     partialNote: 'Hepsini işaretlemek zorunda değilsin; bildiklerini işaretlemen yeter.',
     save: 'Analizi kaydet',
@@ -1008,7 +1021,7 @@ export const tr = {
     marksTitle: 'Yanlış ve boş konular',
     noMarks: 'Konu işaretlenmedi.',
     markRow: (wrong: number, blank: number) =>
-      blank > 0 ? `${wrong} Y · ${blank} B` : `${wrong} Y`,
+      blank === 0 ? `${wrong} Y` : wrong === 0 ? `${blank} B` : `${wrong} Y · ${blank} B`,
     topMissedTitle: 'En çok yanlış yaptığın 5 konu',
     topMissedEmpty: 'Deneme analizlerini tamamladıkça burada görünür.',
     /** Which exams the list looks at (`MISSED_WINDOW` in domain/exam-analysis.ts). */
@@ -1044,6 +1057,12 @@ export const tr = {
     gap: (gap: string, average: string) =>
       `Hedefe ${gap} net kaldı (son denemelerin ortalaması: ${average}).`,
     reached: (average: string) => `Hedefe ulaştın (son denemelerin ortalaması: ${average}).`,
+    /** The lesson that costs the most net in the last `count` full papers of one kind. */
+    mostLost: (count: number, kind: string, subject: string, loss: string) =>
+      count === 1
+        ? `Son ${kind} denemende en çok net kaybettiğin ders: ${subject}, ${loss} net.`
+        : `Son ${count} ${kind} denemende en çok net kaybettiğin ders: ${subject}, deneme başına ${loss} net.`,
+    mostLostHint: 'Ders karnesini açar',
   },
 
   /**
@@ -1670,7 +1689,7 @@ export const tr = {
     goalStep: (before: number, after: number) => `Hedef: %${before} → %${after}`,
     /** Once, in the summary of the session that reached the daily goal: positive, no streak talk. */
     goalReached: finishGoalReached,
-    /** After today's total on the summary's muted line: "Bugün 3 sa 5 dk · hedef 3 sa 0 dk". */
+    /** After today's total on the summary's muted line: "Bugün 3 sa 5 dk · hedef 3 sa". */
     todayGoal: (goal: string) => `· hedef ${goal}`,
     undo: 'Geri al',
     undoHint: 'Kaydı siler, sayaç kaldığı yerden devam eder.',

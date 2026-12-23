@@ -60,6 +60,7 @@ import { PlanCard, useTodaysPlan } from '@/ui/plan-card';
 import { ReviewCard } from '@/ui/review-card';
 import { FirstUseTips } from '@/ui/tips';
 import { TopicPicker } from '@/ui/topic-picker';
+import { useSettling } from '@/ui/use-settling';
 import { noteFinishForWidgetTip, WidgetTip } from '@/ui/widget-tip';
 
 /** A phase change seen within this time of the previous render tick happened on screen. */
@@ -103,6 +104,7 @@ export default function TimerScreen() {
   const reduceMotion = useReducedMotion();
   const running = active !== null && !isPaused(active);
   const now = useNow(running);
+
 
   const examType = profile?.examType ?? 'DIGER';
   const yksArea = profile?.yksArea ?? null;
@@ -258,6 +260,9 @@ export default function TimerScreen() {
     }
   };
   const finishCheck = useFinishCheck(finish);
+  // A double tap on Başla or Bitir must not press what takes the button's place: the other controls,
+  // or the question of Bitir (the away card above goes with it, so its answers move under the finger).
+  const settling = useSettling(`${active !== null}|${finishCheck.open}`);
   // App Store rating (X-7): after a session that keeps a 7-day goal streak, once "Geri al" is gone.
   useReviewAfterFinish(finished !== null && !finished.undoable ? finished : null, streak?.todayMet ? streak.current : 0);
 
@@ -366,7 +371,7 @@ export default function TimerScreen() {
     );
 
   return (
-    <Screen testID="timer-screen" ref={scrollRef}>
+    <Screen testID="timer-screen" ref={scrollRef} ignoreTouches={settling}>
       <TimerKeepAwake running={running} />
       <FirstUseTips />
 
@@ -536,7 +541,7 @@ export default function TimerScreen() {
         )}
       </Card>
 
-      {away !== null && !finishCheck.open ? (
+      {away !== null && finishCheck.open === null ? (
         <Card>
           <Label testID="away-title" style={{ color: c.warning, fontWeight: '600' }}>
             {awayTitle}
@@ -787,7 +792,7 @@ function leftA11y(ms: number): string {
   return tr.pomodoro.leftA11y(hours, minutes, seconds);
 }
 
-/** "Dün bu saate kadar 1 sa 20 dk · Geçen hafta bu zamana kadar 5 sa 0 dk": only the parts with time. */
+/** "Dün bu saate kadar 1 sa 20 dk · Geçen hafta bu zamana kadar 5 sa": only the parts with time. */
 function CompareLine({ line }: { line: ComparisonLine }) {
   const parts: { testID: string; label: string; ms: number }[] = [];
   if (line.yesterday !== null) parts.push({ testID: 'compare-yesterday', label: tr.compare.yesterday, ms: line.yesterday });
@@ -829,7 +834,7 @@ const styles = StyleSheet.create({
   goalLine: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start' },
   modeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   totalLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: space.sm },
-  // After Bitir: "Bugün 3 sa 5 dk · hedef 3 sa 0 dk", muted, wrapping between its parts.
+  // After Bitir: "Bugün 3 sa 5 dk · hedef 3 sa", muted, wrapping between its parts.
   todayLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.xs },
   status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
 });

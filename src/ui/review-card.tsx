@@ -1,23 +1,28 @@
 /**
  * Spaced review queue card: due topics for the active exam, capped at `limit` with a button to
- * reveal the rest. Renders nothing when no review is due.
+ * reveal the rest. The title counts only today's `limit`, so a long queue does not look like a debt.
+ * Renders nothing when no review is due.
  */
 
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { studyTargetForTopic } from '../domain/exam-analysis';
 import { istanbulDayKey } from '../domain/istanbul-day';
+import { subjectOfTopic } from '../domain/report-card';
 import { dueReviews } from '../domain/review-queue';
 import { useAppState, useNow, useStored } from '../state/app-state';
 import { loadReviewQueue } from '../storage/review-queue';
 import { tr } from '../strings';
 import { Button, Card, Label } from './components';
 import { topicLabel } from './format';
+import { Icon } from './icon';
+import { space, usePalette } from './theme';
 
 export function ReviewCard({ limit = 5 }: { limit?: number }) {
   const { profile, dataVersions } = useAppState();
+  const c = usePalette();
   const [showAllReviews, setShowAllReviews] = useState(false);
   const today = istanbulDayKey(useNow(false, 30_000));
   const queue = useStored(
@@ -36,11 +41,11 @@ export function ReviewCard({ limit = 5 }: { limit?: number }) {
 
   return (
     <Card testID="review-queue">
-      <Label variant="heading">{tr.reviewQueue.title(due.length)}</Label>
+      <Label variant="heading">{tr.reviewQueue.title(Math.min(due.length, limit))}</Label>
       <Label variant="muted">{tr.reviewQueue.body}</Label>
       {shownDue.map((item) => {
         const name = topicLabel(item.topicId) ?? item.topicId;
-        const detail = tr.reviewQueue.line(item.step, item.reason);
+        const detail = tr.reviewQueue.line(tr.subject(subjectOfTopic(item.topicId) ?? ''), item.step, item.reason);
         return (
           <Pressable
             key={item.topicId}
@@ -51,12 +56,16 @@ export function ReviewCard({ limit = 5 }: { limit?: number }) {
             onPress={() => router.push({ pathname: '/konu/[id]', params: { id: item.topicId } })}
             style={({ pressed }) => ({
               minHeight: 44,
-              justifyContent: 'center',
-              gap: 2,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.md,
               opacity: pressed ? 0.6 : 1,
             })}>
-            <Label>{name}</Label>
-            <Label variant="small">{detail}</Label>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Label>{name}</Label>
+              <Label variant="small">{detail}</Label>
+            </View>
+            <Icon name="chevron" color={c.textMuted} size={16} />
           </Pressable>
         );
       })}
@@ -64,7 +73,7 @@ export function ReviewCard({ limit = 5 }: { limit?: number }) {
         <Button
           testID="review-queue-all"
           kind="secondary"
-          title={tr.reviewQueue.showAll(due.length)}
+          title={tr.reviewQueue.showRest(due.length - limit)}
           onPress={() => setShowAllReviews(true)}
         />
       ) : null}

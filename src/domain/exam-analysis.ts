@@ -6,7 +6,7 @@
 
 import { topicsForSubject } from './curriculum';
 import { type DayKey, dayStartMs } from './istanbul-day';
-import type { ExamKind, SectionScore, YksArea } from './net';
+import { EXAM_SECTIONS, type ExamKind, type ExamScope, net, type SectionScore, type YksArea } from './net';
 import type { ExamType } from './profile';
 import { subjectsFor } from './subjects';
 
@@ -31,6 +31,45 @@ export function sectionNeedsAnalysis(score: SectionScore): boolean {
 
 export function examNeedsAnalysis(scores: readonly SectionScore[]): boolean {
   return scores.some(sectionNeedsAnalysis);
+}
+
+/** Full papers the "most net lost" line looks at. */
+export const LOSS_WINDOW = 3;
+
+export interface SectionLoss {
+  kind: ExamKind;
+  sectionId: string;
+  /** Average of questions − net per exam. */
+  loss: number;
+  /** How many exams it is the average of (1 to `LOSS_WINDOW`). */
+  exams: number;
+}
+
+/** The last full ("genel") papers of the latest exam's kind; `exams` is newest first. */
+export function latestFullPapers<T extends { kind: ExamKind; scope: ExamScope }>(exams: readonly T[]): T[] {
+  return exams.filter((e) => e.kind === exams[0].kind && e.scope === 'genel').slice(0, LOSS_WINDOW);
+}
+
+/**
+ * The section that costs the most net in `papers` (`latestFullPapers`: all of one kind). `null`
+ * without a paper or without any loss; a tie goes to the section that comes first in the exam.
+ */
+export function mostLostSection(
+  papers: readonly { kind: ExamKind; scores: readonly SectionScore[] }[],
+): SectionLoss | null {
+  if (papers.length === 0) return null;
+  const kind = papers[0].kind;
+  let most: SectionLoss | null = null;
+  for (const { id } of EXAM_SECTIONS[kind]) {
+    const losses = papers.flatMap((e) =>
+      e.scores.filter((s) => s.sectionId === id).map((s) => s.questions - net(s.correct, s.wrong, kind)),
+    );
+    if (losses.length === 0) continue;
+    const loss = losses.reduce((sum, l) => sum + l, 0) / losses.length;
+    // The margin keeps thirds (LGS) from breaking a tie by rounding.
+    if (loss > (most?.loss ?? 0) + 1e-9) most = { kind, sectionId: id, loss, exams: papers.length };
+  }
+  return most;
 }
 
 /** What one tap on a topic tags in the quick analysis: a wrong or a blank question. */
