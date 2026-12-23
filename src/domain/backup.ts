@@ -644,8 +644,8 @@ function mergeGoalHistory(current: BackupSettings, incoming: BackupSettings): Go
 
 /**
  * The file's settings for a "Değiştir": files from before `keepAwake`, `awayRule` and `reminders`
- * were backed up do not have them, so this device's values stay. Not for "Geri al": there a missing
- * key means it was not set.
+ * were backed up do not have them, so this device's values stay. "Geri al" uses it only for a copy
+ * made by such a version (no `allSettings` mark): in a newer copy a missing key means it was not set.
  */
 export function keepSettingsNotInFile(current: BackupSettings, file: BackupSettings): BackupSettings {
   const settings = { ...file };
@@ -659,7 +659,7 @@ export function keepSettingsNotInFile(current: BackupSettings, file: BackupSetti
  * The data to keep after importing `incoming` into `current`.
  * - `replace`: exactly `incoming` (this device's sessions, exams, topics and settings go). For a
  *   picked file, `importBackup` first fills in the settings older files lack
- *   (`keepSettingsNotInFile`); "Geri al" does not.
+ *   (`keepSettingsNotInFile`); "Geri al" does so only for a copy made by 0.5.x.
  * - `merge`: this device wins wherever both have the same record (same id, same topic, a setting
  *   that is set here); records and settings only the file has are added. A setting that is empty
  *   here (no daily goal, no own exam date) is filled from the file, the merge text says so

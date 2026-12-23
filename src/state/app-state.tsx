@@ -418,7 +418,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!replaceUndoComplete(copy)) {
           return { kind: 'copy_incomplete', lostExams: copy.lostExams, lostTargets: copy.lostTargets };
         }
-        storeReplaceUndo({ createdAt: now, text });
+        storeReplaceUndo({ createdAt: now, text, allSettings: true });
         copied = true;
       }
       try {
@@ -437,7 +437,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       // An unreadable copy is kept (it may still be all there is); a used one is not, unless it
       // holds something this version could not put back.
       if (copy === null) return null;
-      const counts = importData(readBackupData(), copy.file, 'replace');
+      const current = readBackupData();
+      // A copy from before every setting was backed up: the ones it lacks stay as they are.
+      const file = undo.allSettings
+        ? copy.file
+        : { ...copy.file, settings: keepSettingsNotInFile(current.settings, copy.file.settings) };
+      const counts = importData(current, file, 'replace');
       try {
         if (replaceUndoComplete(copy)) storeReplaceUndo(null);
       } catch {

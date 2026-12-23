@@ -307,13 +307,17 @@ export interface ReplaceUndo {
   createdAt: number;
   /** The data as a backup file (`serializeBackup`). */
   text: string;
+  /** The copy holds every setting: one it lacks was not set. Copies made by 0.5.x do not have this. */
+  allSettings?: true;
 }
 
 export function loadReplaceUndo(): ReplaceUndo | null {
   const value = readJson(KEYS.replaceUndo);
   if (typeof value !== 'object' || value === null) return null;
   const v = value as Record<string, unknown>;
-  return typeof v.createdAt === 'number' && typeof v.text === 'string' ? { createdAt: v.createdAt, text: v.text } : null;
+  if (typeof v.createdAt !== 'number' || typeof v.text !== 'string') return null;
+  const undo: ReplaceUndo = { createdAt: v.createdAt, text: v.text };
+  return v.allSettings === true ? { ...undo, allSettings: true } : undo;
 }
 
 export function storeReplaceUndo(undo: ReplaceUndo | null): void {

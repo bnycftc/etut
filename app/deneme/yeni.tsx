@@ -55,7 +55,7 @@ export default function NewExamScreen() {
         // From the calculator: not back to it (its counts would look unsaved), but to the list that confirms.
         if (initial !== undefined) router.dismissTo('/denemeler');
         else router.back();
-        // App Store rating (X-7): from the 3rd saved exam on, as the form closes.
+        // App Store rating (X-7): from the 2nd saved exam on, as the form closes.
         void askForReviewIfDue(profile, active !== null, () => ({
           kind: 'exam_saved',
           examCount: listMockExams().length,
