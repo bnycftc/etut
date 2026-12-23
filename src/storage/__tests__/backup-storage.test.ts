@@ -22,6 +22,7 @@ jest.mock('../db', () => {
     getFirstSync: (sql: string, ...p: unknown[]) => db.prepare(sql).get(...args(p)) ?? null,
     runSync: (sql: string, ...p: unknown[]) => db.prepare(sql).run(...args(p)),
     execSync: (sql: string) => db.exec(sql),
+    isInTransactionSync: () => db.isTransaction,
     withTransactionSync: (fn: () => void) => {
       db.exec('BEGIN');
       try {

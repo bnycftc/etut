@@ -127,6 +127,18 @@ const memory: {
 
 /** Tags currently holding the screen on (expo-keep-awake, replaced below). */
 const mockKeepAwake = new Set<string>();
+// Most tests press Bitir right after Başla, as no finger can: the double-tap guard is off for them.
+const mockSettling = { on: false };
+jest.mock('../ui/use-settling', () => {
+  const actual = jest.requireActual('../ui/use-settling') as typeof import('../ui/use-settling');
+  return {
+    useSettling: (state: string | boolean) => {
+      const settling = actual.useSettling(state);
+      return mockSettling.on && settling;
+    },
+  };
+});
+
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: async (tag: string) => {
     mockKeepAwake.add(tag);
@@ -622,6 +634,7 @@ function pressAlert(text: string) {
 
 beforeEach(() => {
   mockKvRows.clear();
+  mockSettling.on = false;
   memory.profile = null;
   memory.active = null;
   memory.sessions = [];
@@ -716,7 +729,38 @@ it('onboarding: a daily goal can be picked (optional) and Başla says what is mi
   expect(screen.queryByTestId('onboarding-missing')).toBeNull();
   fireEvent.press(screen.getByRole('button', { name: 'Başla' }));
   expect(memory.dailyGoal).toBe(240);
-  expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 4 sa 0 dk · %0');
+  expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 4 sa · %0');
+});
+
+describe('double tap on Başla / Bitir', () => {
+  beforeEach(() => {
+    memory.profile = ADULT_SAYISAL;
+    mockSettling.on = true;
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.parse('2026-10-07T09:00:00Z'));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('touches right after a start or an end do nothing; then "Geri al" works', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByTestId('timer-start'));
+    fireEvent.press(screen.getByTestId('timer-finish'));
+    expect(memory.active).not.toBeNull();
+    act(() => jest.advanceTimersByTime(60_000));
+    fireEvent.press(screen.getByTestId('timer-finish'));
+    expect(memory.active).toBeNull();
+    const id = memory.sessions[0].id;
+    fireEvent.press(screen.getByTestId('timer-start'));
+    fireEvent.press(screen.getByTestId('finish-undo'));
+    expect(memory.active).toBeNull();
+    expect(memory.sessions.map((s) => s.id)).toEqual([id]);
+    act(() => jest.advanceTimersByTime(400));
+    fireEvent.press(screen.getByTestId('finish-undo'));
+    expect(memory.active).not.toBeNull();
+    expect(memory.sessions).toHaveLength(0);
+  });
 });
 
 describe('the moment after Bitir', () => {
@@ -774,7 +818,7 @@ describe('the moment after Bitir', () => {
     expect(displayTexts()).toEqual(['30 dk']);
     expect(screen.getByTestId('today-total').props.children).toBe('30 dk');
     expect(StyleSheet.flatten(screen.getByTestId('today-total').props.style)).toMatchObject({ fontSize: 15 });
-    expect(todayLine()).toEqual(['Bugün', '30 dk', '· hedef 1 sa 0 dk']);
+    expect(todayLine()).toEqual(['Bugün', '30 dk', '· hedef 1 sa']);
     expect(screen.getAllByTestId('goal-ring')).toHaveLength(1);
     expect(screen.getByTestId('goal-ring').props.accessibilityValue).toEqual({ text: '%50' });
     expect(screen.queryByTestId('goal-edit')).toBeNull();
@@ -1482,6 +1526,8 @@ describe('manual entry ("elle")', () => {
   });
 
   it('adds a past session labelled "elle", refuses overlaps and over-long entries', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.parse('2026-10-07T09:00:00Z'));
     renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
     fireEvent.press(screen.getByTestId('manual-subject-kimya'));
     fireEvent.press(screen.getByTestId('manual-prev-day'));
@@ -1491,6 +1537,7 @@ describe('manual entry ("elle")', () => {
     expect(screen.getByTestId('manual-added').props.children).toBe('Eklendi: 45 dk (elle)');
     expect(screen.getAllByText('elle').length).toBeGreaterThan(0);
 
+    jest.setSystemTime(Date.now() + 1_000); // not a double tap
     fill('10', '30', '1', '0');
     expect(screen.getByTestId('manual-error').props.children).toBe('Bu saatlerde başka bir çalışma kaydın var.');
     // Not a dead end: it says what to change.
@@ -1501,11 +1548,45 @@ describe('manual entry ("elle")', () => {
     expect(screen.getByTestId('manual-error').props.children).toBe('Tek kayıt en fazla 10 saat olabilir.');
 
     fill('25', '00', '1', '0');
-    expect(screen.getByTestId('manual-error').props.children).toBe('Başlangıç saatini ve süreyi kontrol et.');
+    expect(screen.getByTestId('manual-error').props.children).toBe(
+      'Başlangıç saati eksik ya da yanlış: 00.00 ile 23.59 arasında bir saat yaz.',
+    );
 
     const id = memory.sessions[0].id;
     fireEvent.press(screen.getByTestId(`manual-delete-${id}`));
     fireEvent.press(screen.getByTestId(`manual-delete-yes-${id}`));
+    expect(memory.sessions).toHaveLength(0);
+  });
+
+  it('a double tap on Ekle adds one record and leaves its message; a later tap counts again', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.parse('2026-10-07T09:00:00Z'));
+    renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
+    fireEvent.press(screen.getByTestId('manual-duration-chip-45'));
+    fireEvent.press(screen.getByTestId('manual-add'));
+    jest.setSystemTime(Date.now() + 300);
+    fireEvent.press(screen.getByTestId('manual-add'));
+    expect(screen.queryByTestId('manual-error')).toBeNull();
+    expect(screen.getByTestId('manual-added').props.children).toBe('Eklendi: 45 dk (elle)');
+    expect(memory.sessions).toHaveLength(1);
+    jest.setSystemTime(Date.now() + 1_000);
+    fireEvent.press(screen.getByTestId('manual-add'));
+    expect(screen.getByTestId('manual-error').props.children).toBe('Süre en az 1 dakika olmalı.');
+  });
+
+  it('on a past day the start time says it is required, and the error names the wrong field', () => {
+    renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
+    fireEvent.press(screen.getByTestId('manual-prev-day'));
+    expect(screen.getByText('Başlangıç saati (zorunlu, Türkiye saati)')).toBeTruthy();
+    const error = () => screen.getByTestId('manual-error').props.children;
+    fill('', '', '0', '45');
+    expect(error()).toMatch(/^Başlangıç saati eksik ya da yanlış:/);
+    fill('10', '00', '1', '75');
+    expect(error()).toMatch(/^Süre yanlış:/);
+    fill('', '', '', '');
+    expect(error()).toMatch(/^Başlangıç saati ve süre eksik ya da yanlış:/);
+    fill('10', '00', '', '');
+    expect(error()).toBe('Süre en az 1 dakika olmalı.');
     expect(memory.sessions).toHaveLength(0);
   });
 
@@ -1572,7 +1653,7 @@ describe('manual entry ("elle")', () => {
     );
     fireEvent.press(screen.getByTestId('manual-add'));
     expect(screen.queryByTestId('manual-error')).toBeNull();
-    expect(screen.getByTestId('manual-added').props.children).toBe('Eklendi: 1 sa 0 dk (elle)');
+    expect(screen.getByTestId('manual-added').props.children).toBe('Eklendi: 1 sa (elle)');
     const manual = memory.sessions.find((x) => x.source === 'manual');
     expect(manual).toMatchObject({ startedAt: Date.parse('2026-10-07T07:50:00Z'), endedAt: Date.parse('2026-10-07T08:50:00Z') });
   });
@@ -1714,6 +1795,58 @@ describe('mock exam analysis', () => {
     expect(screen.queryByTestId('analysis-reminder')).toBeNull();
     expect(screen.getByText('1. Mutlak Değer')).toBeTruthy();
     expect(screen.getByText('3 Y · 1 B')).toBeTruthy();
+  });
+
+  it('the count badge is outside the chip layout, so the other chips do not move', () => {
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    act(() => router.push('/analiz/e1'));
+    const chip = () => screen.getByTestId('analysis-add-tyt.matematik.mutlak-deger');
+    const before = StyleSheet.flatten(chip().props.style);
+    fireEvent.press(chip());
+    expect(StyleSheet.flatten(chip().props.style)).toEqual(before);
+    const outOfFlow = chip().findAll(
+      (n) => typeof n.type === 'string' && StyleSheet.flatten(n.props.style)?.position === 'absolute',
+    );
+    expect(outOfFlow).toHaveLength(1);
+    expect(within(outOfFlow[0]).getByText('1 Y')).toBeTruthy();
+  });
+
+  it('"Son işareti geri al" takes back the last mark of the lesson, one per tap, and is gone without one', () => {
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    act(() => router.push('/analiz/e1'));
+    const undo = 'analysis-undo-matematik';
+    const tagged = () => screen.getByTestId('analysis-tagged-matematik').props.children;
+    expect(screen.queryByTestId(undo)).toBeNull();
+    fireEvent.press(screen.getByTestId('analysis-add-tyt.matematik.mutlak-deger'));
+    fireEvent.press(screen.getByTestId('analysis-kind-matematik-blank'));
+    fireEvent.press(screen.getByTestId('analysis-add-tyt.matematik.fonksiyonlar'));
+    expect(tagged()).toBe('İşaretlenen: 1/6 yanlış · 1/4 boş');
+    expect(screen.getByTestId(undo).props.accessibilityLabel).toMatch(/^Son işareti geri al: .*Fonksiyonlar, 1 boş$/);
+    fireEvent.press(screen.getByTestId(undo));
+    expect(tagged()).toBe('İşaretlenen: 1/6 yanlış · 0/4 boş');
+    fireEvent.press(screen.getByTestId(undo));
+    expect(tagged()).toBe('İşaretlenen: 0/6 yanlış · 0/4 boş');
+    expect(screen.queryByTestId(undo)).toBeNull();
+
+    // A mark already taken back under "Ayrıntı" is not undone a second time.
+    fireEvent.press(screen.getByTestId('analysis-add-tyt.matematik.mutlak-deger'));
+    fireEvent.press(screen.getByTestId('analysis-details-matematik'));
+    fireEvent.press(screen.getByTestId('analysis-blank-tyt.matematik.mutlak-deger-minus'));
+    expect(screen.queryByTestId(undo)).toBeNull();
+  });
+
+  it('the exam list names the lesson that costs the most net and opens its report card', () => {
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    const line = screen.getByTestId('exams-most-lost');
+    expect(line.props.accessibilityLabel).toBe('Son TYT denemende en çok net kaybettiğin ders: Matematik, 11,5 net.');
+    fireEvent.press(line);
+    expect(screen.getByTestId('report-screen')).toBeTruthy();
+  });
+
+  it('without a full paper the exam list has no such line', () => {
+    memory.exams = memory.exams.map((e) => ({ ...e, scope: 'brans' as const, bransSectionId: 'matematik' }));
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    expect(screen.queryByTestId('exams-most-lost')).toBeNull();
   });
 
   it('taps stop at the section wrong count; then blanks on the switch; "Ayrıntı" lowers a count', () => {
@@ -2390,12 +2523,12 @@ describe('goal, streak and "dünkü sen"', () => {
     renderRouter(APP_DIR, { initialUrl: '/' });
     expect(screen.getByTestId('goal-progress').props.children).toBe('Bugünkü hedefini tutturdun.');
     expect(screen.getByTestId('streak').props.accessibilityLabel).toBe('Seri: 3 gün');
-    expect(screen.getByTestId('compare-yesterday').props.children).toBe('1 sa 0 dk');
+    expect(screen.getByTestId('compare-yesterday').props.children).toBe('1 sa');
     expect(screen.getByTestId('compare-last-week').props.children).toBe('30 dk');
     expect(screen.getByTestId('compare-line')).toHaveTextContent(
-      'Dün bu saate kadar 1 sa 0 dk · Geçen hafta bu zamana kadar 30 dk',
+      'Dün bu saate kadar 1 sa · Geçen hafta bu zamana kadar 30 dk',
     );
-    expect(screen.getByText('1 sa 0 dk elle eklendi')).toBeTruthy();
+    expect(screen.getByText('1 sa elle eklendi')).toBeTruthy();
   });
 
   /** The colour of the goal ring's first arc (the ring is hidden from screen readers). */
@@ -2412,8 +2545,8 @@ describe('goal, streak and "dünkü sen"', () => {
       borderWidth: 1,
       borderColor: LIGHT.heroBorder,
     });
-    expect(screen.getByTestId('today-total').props.children).toBe('1 sa 0 dk');
-    expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 4 sa 0 dk · %25');
+    expect(screen.getByTestId('today-total').props.children).toBe('1 sa');
+    expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 4 sa · %25');
     expect(screen.queryByText('Değiştir')).toBeNull();
     expect(ringColour()).toBe(LIGHT.accent);
     // The track is the soft brand blue (`barSoft`), visible on the card also at 0 %.
@@ -2424,7 +2557,7 @@ describe('goal, streak and "dünkü sen"', () => {
     // The goal line is the control for screen readers: its words, then what a tap does.
     const line = screen.getByTestId('goal-edit');
     expect(line.props.accessibilityRole).toBe('button');
-    expect(line.props.accessibilityLabel).toBe('Hedef 4 sa 0 dk · %25');
+    expect(line.props.accessibilityLabel).toBe('Hedef 4 sa · %25');
     expect(line.props.accessibilityHint).toBe('Günlük hedefi değiştir');
     // A 13 pt line: its touch area reaches 44 pt above and below it.
     const slop = line.props.hitSlop as { top: number; bottom: number };
@@ -2509,10 +2642,10 @@ describe('goal, streak and "dünkü sen"', () => {
   it('weekly summary: total, longest session, previous week', () => {
     memory.dailyGoal = 60;
     renderRouter(APP_DIR, { initialUrl: '/haftalik' });
-    expect(screen.getByTestId('weekly-total').props.children).toBe('4 sa 0 dk');
+    expect(screen.getByTestId('weekly-total').props.children).toBe('4 sa');
     expect(screen.getByText('Önceki hafta: 30 dk')).toBeTruthy();
     expect(screen.getByText('Hedefi tutturduğun gün: 3/7')).toBeTruthy();
-    expect(screen.getByText('Elle eklenen: 1 sa 0 dk')).toBeTruthy();
+    expect(screen.getByText('Elle eklenen: 1 sa')).toBeTruthy();
     fireEvent.press(screen.getByTestId('weekly-prev'));
     expect(screen.getByTestId('weekly-total').props.children).toBe('30 dk');
   });
@@ -3216,6 +3349,56 @@ describe('accessibility text sizes (iOS Larger Text)', () => {
     }
     return undefined;
   }
+
+  it.each([1, 3])('text size %d: exam analysis hint and "Son işareti geri al" are side by side / stacked', (fontScale) => {
+    textSize(fontScale);
+    memory.profile = ADULT_SAYISAL;
+    memory.exams = [
+      {
+        id: 'e1',
+        kind: 'TYT',
+        scope: 'genel',
+        bransSectionId: null,
+        takenOn: '2026-10-01',
+        totalNet: 28.5,
+        createdAt: 1,
+        analysisDoneAt: null,
+        scores: [{ sectionId: 'matematik', questions: 40, correct: 30, wrong: 6 }],
+      },
+    ];
+    renderRouter(APP_DIR, { initialUrl: '/denemeler' });
+    act(() => router.push('/analiz/e1'));
+    fireEvent.press(screen.getByTestId('analysis-add-tyt.matematik.mutlak-deger'));
+    let line = screen.getByTestId('analysis-undo-matematik').parent;
+    while (line !== null && !contains(line, 'analysis-add-topic-matematik')) line = line.parent;
+    while (line !== null && typeof line.type !== 'string') line = line.parent;
+    const hint = RN.StyleSheet.flatten(screen.getByTestId('analysis-add-topic-matematik').props.style);
+    const style = RN.StyleSheet.flatten(line?.props.style);
+    expect(style.flexDirection ?? 'column').toBe(fontScale === 1 ? 'row' : 'column');
+    // Side by side the line keeps the button's height without it, so the chips stay put.
+    expect(style.minHeight).toBe(fontScale === 1 ? 44 : undefined);
+    expect(hint.flex).toBe(fontScale === 1 ? 1 : undefined);
+  });
+
+  it('text size 1.3: "Dinlen" is never squeezed, − value + go to the next line; other steppers are as before', () => {
+    textSize(1.3);
+    memory.profile = ADULT_SAYISAL;
+    renderRouter(APP_DIR, { initialUrl: '/plan' });
+    const lines = (id: string) => {
+      const found = [];
+      for (let n = screen.getByTestId(id).parent; n !== null; n = n.parent) {
+        const s = typeof n.type === 'string' ? RN.StyleSheet.flatten(n.props.style) : undefined;
+        if (s?.flexDirection === 'row') found.push(s);
+      }
+      return found;
+    };
+    const [slot, line] = lines('plan-availability-0-rest');
+    expect(slot).toMatchObject({ flexGrow: 1, flexShrink: 0 });
+    expect(slot.flex).toBeUndefined();
+    expect(line.flexWrap).toBe('wrap');
+    act(() => router.push('/karne/matematik'));
+    expect(lines('report-target-plus')[1].flexWrap).toBeUndefined();
+  });
 
   it.each([1, 2])(
     'text size %d: label and value rows wrap at word boundaries instead of squeezing a word (IOS-04)',
@@ -4140,7 +4323,7 @@ describe('system surfaces: Live Activity, widget, reminders', () => {
     ];
     renderRouter(APP_DIR, { initialUrl: '/ayarlar' });
     await settle();
-    expect(memory.widget[0].props).toMatchObject({ title: 'Bugün', countingFrom: null, goalLine: 'Hedef 1 sa 0 dk' });
+    expect(memory.widget[0].props).toMatchObject({ title: 'Bugün', countingFrom: null, goalLine: 'Hedef 1 sa' });
     expect(memory.widget[0].props.streakLine).toMatch(/^Seri: \d+ gün$/);
     fireEvent.press(screen.getByRole('button', { name: 'Tüm verileri sil' }));
     pressAlert('Evet, hepsini sil');
@@ -4368,7 +4551,7 @@ describe('timer and data safety', () => {
     // Nothing saved yet: the question is on screen.
     expect(memory.active).not.toBeNull();
     expect(screen.getByTestId('finish-check-title').props.children).toBe(
-      'Bitirmeden önce: 1 sa 0 dk uygulamanın dışındaydın.',
+      'Bitirmeden önce: 1 sa uygulamanın dışındaydın.',
     );
     fireEvent.press(screen.getByTestId('finish-away-credit'));
     expect(memory.active).toBeNull();
@@ -4412,6 +4595,48 @@ describe('timer and data safety', () => {
     expect(memory.active).not.toBeNull();
   });
 
+  it('a double tap on Bitir opens the absence question and does not answer it', () => {
+    mockSettling.on = true;
+    const from = listenersFrom();
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    start();
+    const startedAt = memory.active!.startedAt;
+    away(from, startedAt + MIN, startedAt + 31 * MIN);
+    act(() => jest.advanceTimersByTime(400));
+    finish();
+    // The second tap lands on whichever answer moved under the finger.
+    for (const id of ['finish-away-credit', 'finish-away-break', 'finish-check-cancel']) {
+      fireEvent.press(screen.getByTestId(id));
+      expect(screen.getByTestId('finish-check')).toBeTruthy();
+    }
+    expect(memory.active?.pendingAway).toBeTruthy();
+    expect(memory.sessions).toHaveLength(0);
+    act(() => jest.advanceTimersByTime(400));
+    fireEvent.press(screen.getByTestId('finish-away-credit'));
+    expect(memory.active).toBeNull();
+    expect(memory.sessions).toHaveLength(1);
+  });
+
+  it('a double tap on the absence answer does not answer the 10-hour question that follows', () => {
+    mockSettling.on = true;
+    const from = listenersFrom();
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    start();
+    const startedAt = memory.active!.startedAt;
+    away(from, startedAt + 11 * HOUR, startedAt + 11 * HOUR + 30 * MIN);
+    act(() => jest.advanceTimersByTime(400));
+    finish();
+    act(() => jest.advanceTimersByTime(400));
+    fireEvent.press(screen.getByTestId('finish-away-credit'));
+    for (const id of ['finish-long-all', 'finish-long-cap']) {
+      fireEvent.press(screen.getByTestId(id));
+      expect(memory.sessions).toHaveLength(0);
+    }
+    act(() => jest.advanceTimersByTime(400));
+    fireEvent.press(screen.getByTestId('finish-long-all'));
+    expect(memory.sessions).toHaveLength(1);
+  });
+
   it('an absence that starts while the 10-hour question is open is asked about first', () => {
     const from = listenersFrom();
     renderRouter(APP_DIR, { initialUrl: '/' });
@@ -4419,14 +4644,14 @@ describe('timer and data safety', () => {
     const startedAt = memory.active!.startedAt;
     act(() => jest.setSystemTime(startedAt + 11 * HOUR));
     finish();
-    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 11 sa 0 dk sürmüş görünüyor.');
+    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 11 sa sürmüş görünüyor.');
     away(from, startedAt + 11 * HOUR, startedAt + 11 * HOUR + 30 * MIN);
     expect(screen.getByTestId('finish-check-title').props.children).toBe(
       'Bitirmeden önce: 30 dk uygulamanın dışındaydın.',
     );
     fireEvent.press(screen.getByTestId('finish-away-break'));
     // Then the 10-hour question again, for what is left.
-    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 11 sa 0 dk sürmüş görünüyor.');
+    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 11 sa sürmüş görünüyor.');
     fireEvent.press(screen.getByTestId('finish-long-all'));
     expect(memory.sessions[0].durationMs).toBe(11 * HOUR);
   });
@@ -4438,7 +4663,7 @@ describe('timer and data safety', () => {
     const startedAt = memory.active!.startedAt;
     away(from, startedAt + MIN, startedAt + 31 * MIN);
     away(from, startedAt + 32 * MIN, startedAt + 62 * MIN);
-    expect(screen.getByTestId('away-title').props.children).toBe('1 sa 0 dk uygulamanın dışındaydın.');
+    expect(screen.getByTestId('away-title').props.children).toBe('1 sa uygulamanın dışındaydın.');
     fireEvent.press(screen.getByTestId('away-credit'));
     finish();
     expect(memory.sessions[0].durationMs).toBe(62 * MIN);
@@ -4455,7 +4680,7 @@ describe('timer and data safety', () => {
     expect(screen.queryByTestId('away-title')).toBeNull();
     // Two hours away from a work block: 30 min of it were pomodoro breaks anyway.
     away(from, startedAt + 40 * MIN, startedAt + 160 * MIN);
-    expect(screen.getByTestId('away-title').props.children).toBe('2 sa 0 dk uygulamanın dışındaydın.');
+    expect(screen.getByTestId('away-title').props.children).toBe('2 sa uygulamanın dışındaydın.');
     expect(screen.getByText('Çalışma bloklarına denk gelen 1 sa 30 dk mola sayıldı.')).toBeTruthy();
     finish();
     expect(screen.getByText('Çalışma bloklarına denk gelen 1 sa 30 dk çalışma mıydı?')).toBeTruthy();
@@ -4493,7 +4718,7 @@ describe('timer and data safety', () => {
     const startedAt = memory.active!.startedAt;
     act(() => jest.setSystemTime(startedAt + 11 * HOUR));
     finish();
-    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 11 sa 0 dk sürmüş görünüyor.');
+    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 11 sa sürmüş görünüyor.');
     expect(memory.active).not.toBeNull();
     fireEvent.press(screen.getByTestId('finish-long-cap'));
     expect(memory.sessions[0]).toMatchObject({ durationMs: 10 * HOUR, endedAt: startedAt + 10 * HOUR });
@@ -4818,8 +5043,8 @@ describe('timer and data safety', () => {
     fireEvent.press(screen.getByTestId('goal-preset-180'));
     fireEvent.press(screen.getByTestId('goal-sheet-done'));
     await settle();
-    expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 3 sa 0 dk · %0');
-    expect(memory.widget[0].props.goalLine).toBe('Hedef 3 sa 0 dk');
+    expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 3 sa · %0');
+    expect(memory.widget[0].props.goalLine).toBe('Hedef 3 sa');
     act(() => router.push('/ayarlar'));
     fireEvent.press(screen.getByTestId('settings-keep-awake-off'));
     expect(memory.keepAwakeSetting).toBe(false);
@@ -4870,15 +5095,15 @@ describe('timer and data safety', () => {
     fireEvent.press(screen.getByTestId('backup-confirm'));
     fireEvent.press(screen.getByTestId('backup-replace-yes'));
     await settle();
-    expect(memory.widget[0].props).toMatchObject({ total: '1 sa 0 dk', goalLine: 'Hedef 2 sa 0 dk' });
+    expect(memory.widget[0].props).toMatchObject({ total: '1 sa', goalLine: 'Hedef 2 sa' });
 
     act(() => router.back());
     expect(screen.getByTestId('topic-done-tyt.fizik.basinc').props.accessibilityState).toMatchObject({ selected: true });
     act(() => router.back());
     expect(screen.getByTestId('exam-detail-total').props.children).toBe('29');
     act(() => router.back());
-    expect(screen.getByTestId('today-total').props.children).toBe('1 sa 0 dk');
-    expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 2 sa 0 dk · %50');
+    expect(screen.getByTestId('today-total').props.children).toBe('1 sa');
+    expect(screen.getByTestId('goal-progress').props.children).toBe('Hedef 2 sa · %50');
   });
 });
 
@@ -5020,7 +5245,7 @@ describe('ders karnesi, soru sayısı, ders hedefi, aylık görünüm', () => {
       studied('c', 'fizik', '2026-10-06T10:00:00Z', 30),
     ];
     renderRouter(APP_DIR, { initialUrl: '/haftalik' });
-    expect(screen.getByTestId('weekly-total').props.children).toBe('3 sa 0 dk');
+    expect(screen.getByTestId('weekly-total').props.children).toBe('3 sa');
     expect(screen.getByTestId('weekly-questions').props.children).toBe('Çözülen soru: 65');
     expect(screen.getByLabelText('Günlere göre çözülen soru. Pzt 40, Sal 25, Çar 0, Per 0, Cum 0, Cmt 0, Paz 0')).toBeTruthy();
     expect(screen.getByText('65 soru')).toBeTruthy();
@@ -5057,12 +5282,12 @@ describe('ders karnesi, soru sayısı, ders hedefi, aylık görünüm', () => {
     fireEvent.press(screen.getByTestId('report-target-plus'));
     fireEvent.press(screen.getByTestId('report-target-plus'));
     expect(mockSubjectTargets.value).toEqual({ matematik: 120 });
-    expect(screen.getByTestId('report-target-progress').props.children).toBe('1 sa 30 dk / 2 sa 0 dk · %75');
+    expect(screen.getByTestId('report-target-progress').props.children).toBe('1 sa 30 dk / 2 sa · %75');
     expect(screen.getByText('Hedefe 30 dk kaldı.')).toBeTruthy();
     expect(screen.queryByText(/sıra|sıralama/i)).toBeNull();
 
     act(() => router.push('/haftalik'));
-    expect(screen.getByTestId('weekly-target-matematik').props.children).toBe('1 sa 30 dk / 2 sa 0 dk · %75');
+    expect(screen.getByTestId('weekly-target-matematik').props.children).toBe('1 sa 30 dk / 2 sa · %75');
     expect(screen.getByLabelText('Matematik haftalık hedefi')).toBeTruthy();
   });
 
@@ -5342,9 +5567,9 @@ describe('accessibility names on key screens', () => {
 
   it('the "Sil" of an entry says which entry it deletes', () => {
     renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
-    expect(screen.getByTestId('manual-delete-s2').props.accessibilityLabel).toBe('Sil: Matematik, 6 Ekim 2026 · 10:00, 1 sa 0 dk');
+    expect(screen.getByTestId('manual-delete-s2').props.accessibilityLabel).toBe('Sil: Matematik, 6 Ekim 2026 · 10:00, 1 sa');
     fireEvent.press(screen.getByTestId('manual-delete-s2'));
-    expect(screen.getByTestId('manual-delete-yes-s2').props.accessibilityLabel).toBe('Sil: Matematik, 6 Ekim 2026 · 10:00, 1 sa 0 dk');
+    expect(screen.getByTestId('manual-delete-yes-s2').props.accessibilityLabel).toBe('Sil: Matematik, 6 Ekim 2026 · 10:00, 1 sa');
   });
 
   it('more messages that appear after an action are read out, a repeated mistake again', async () => {
@@ -5430,8 +5655,8 @@ describe('accessibility names on key screens', () => {
 
   it('a study-time chart reads its values as durations, not as clock times', () => {
     renderRouter(APP_DIR, { initialUrl: '/gecmis' });
-    // The bar shows "1:00"; VoiceOver hears "1 sa 0 dk".
-    expect(screen.getByLabelText(/^Grafik\. .*Bugün: 1 sa 0 dk$/)).toBeTruthy();
+    // The bar shows "1:00"; VoiceOver hears "1 sa".
+    expect(screen.getByLabelText(/^Grafik\. .*Bugün: 1 sa$/)).toBeTruthy();
   });
 
   it('a topic name both papers share carries its paper in the timer picker and the most-missed list', () => {
@@ -5474,10 +5699,11 @@ describe('accessibility names on key screens', () => {
     renderRouter(APP_DIR, { initialUrl: '/elle-ekle' });
     fireEvent.press(screen.getByTestId('manual-change-time'));
     fireEvent.press(screen.getByTestId('manual-add'));
-    expect(announce).toHaveBeenLastCalledWith('Başlangıç saatini ve süreyi kontrol et.');
+    const missing = 'Başlangıç saati ve süre eksik ya da yanlış: ikisini de yaz.';
+    expect(announce).toHaveBeenLastCalledWith(missing);
     // The same mistake again is read out again (else the tap would seem to do nothing).
     fireEvent.press(screen.getByTestId('manual-add'));
-    expect(announce.mock.calls.filter(([m]) => m === 'Başlangıç saatini ve süreyi kontrol et.')).toHaveLength(2);
+    expect(announce.mock.calls.filter(([m]) => m === missing)).toHaveLength(2);
     fireEvent.changeText(screen.getByTestId('manual-start-hour'), '7');
     fireEvent.changeText(screen.getByTestId('manual-duration-minutes'), '30');
     fireEvent.press(screen.getByTestId('manual-add'));
@@ -5708,10 +5934,10 @@ describe('Halka screens: settings rows, weekly tiles, onboarding brand', () => {
       studied('b', 'fizik', '2026-10-06T07:00:00Z', 120),
     ];
     renderRouter(APP_DIR, { initialUrl: '/haftalik' });
-    expect(screen.getByLabelText('Toplam: 3 sa 0 dk')).toBeTruthy();
+    expect(screen.getByLabelText('Toplam: 3 sa')).toBeTruthy();
     expect(screen.getByLabelText('Çalıştığın gün: 2/7')).toBeTruthy();
     expect(screen.getByLabelText('Çalıştığın günlerde ortalama: 1 sa 30 dk')).toBeTruthy();
-    expect(screen.getByLabelText('En çok: 6 Ekim 2026 · 2 sa 0 dk')).toBeTruthy();
+    expect(screen.getByLabelText('En çok: 6 Ekim 2026 · 2 sa')).toBeTruthy();
   });
 
   it('onboarding: the ring brand band on top, Başla fixed under the scrolling page, nothing pre-selected (K-15)', () => {
@@ -5773,15 +5999,32 @@ describe('study plan (0.5.0)', () => {
     renderRouter(APP_DIR, { initialUrl: '/' });
     const order = screen.getAllByTestId(/^(timer-start|review-queue|plan-card)$/).map((n) => n.props.testID as string);
     expect(order).toEqual(['timer-start', 'review-queue', 'plan-card']);
-    expect(screen.getByText('Bugün tekrar: 4 konu')).toBeTruthy();
+    // Only what is shown for today is counted; the rest is on the button.
+    expect(screen.getByText('Bugün tekrar: 3 konu')).toBeTruthy();
+    expect(screen.getByText('Sıradaki 1 konuyu da göster')).toBeTruthy();
+    expect(screen.getByTestId('review-queue-tyt.fizik.basinc').props.accessibilityLabel).toMatch(
+      /, Fizik · tekrar lazım dedin$/,
+    );
     expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(3);
     fireEvent.press(screen.getByTestId('review-queue-all'));
     expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(4);
+    expect(screen.getByText('Bugün tekrar: 3 konu')).toBeTruthy();
+    expect(screen.queryByTestId('review-queue-all')).toBeNull();
     fireEvent.press(screen.getByTestId('review-queue-tyt.fizik.basinc'));
     expect(screen.getByTestId('topic-detail-next-review').props.children).toBe('Bugün');
     act(() => router.back());
     fireEvent.press(screen.getByTestId('timer-start'));
     expect(screen.queryByTestId('review-queue')).toBeNull();
+  });
+
+  it.each([1, 3])('review card with %i due topics (up to the limit): all shown, no button', (n) => {
+    const ids = ['dalgalar', 'basinc', 'madde-ve-ozellikleri'].slice(0, n).map((t) => `tyt.fizik.${t}`);
+    memory.topicStatuses = Object.fromEntries(ids.map((id) => [id, 'review' as const]));
+    memory.topicTimes = Object.fromEntries(ids.map((id) => [id, Date.parse('2026-10-01T09:00:00Z')]));
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByText(`Bugün tekrar: ${n} konu`)).toBeTruthy();
+    expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(n);
+    expect(screen.queryByTestId('review-queue-all')).toBeNull();
   });
 
   it('the Plan tab opens on the week: 7 days, the phase and the weekly total', () => {
@@ -5793,7 +6036,7 @@ describe('study plan (0.5.0)', () => {
     for (let d = 0; d < 7; d++) expect(screen.getByTestId(`plan-day-${d}`)).toBeTruthy();
     expect(screen.getByTestId('plan-phase').props.children).toBe('Öğrenme dönemi');
     // Default availability without a daily goal: 5 × 120 + 2 × 180 dk = 16 sa.
-    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 16 sa 0 dk');
+    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 16 sa');
     fireEvent.press(screen.getByTestId('plan-refresh'));
     expect(screen.getByTestId('plan-week')).toBeTruthy();
   });
@@ -5832,14 +6075,46 @@ describe('study plan (0.5.0)', () => {
     });
     expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 16 sa 15 dk');
     fireEvent.press(screen.getByTestId('plan-availability-6-minus'));
-    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 16 sa 0 dk');
+    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 16 sa');
+  });
+
+  it('"Dinlen" makes a day a rest day in one tap; off brings its earlier minutes back', () => {
+    renderRouter(APP_DIR, { initialUrl: '/plan' });
+    const monday = () => JSON.parse(mockKvRows.get('etut.studyAvailability.v1') ?? '{}')[0];
+    const rest = () => screen.getByTestId('plan-availability-0-rest');
+    expect(rest().props.accessibilityLabel).toBe('Pzt: dinlen');
+    expect(rest().props.accessibilityState).toMatchObject({ checked: false });
+    fireEvent.press(screen.getByTestId('plan-availability-0-plus'));
+    fireEvent.press(rest());
+    expect(monday()).toBe(0);
+    expect(rest().props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 14 sa');
+    fireEvent.press(rest());
+    expect(monday()).toBe(135);
+  });
+
+  it('"Dinlen" off on a day with no earlier value gives the default, never 0', () => {
+    memory.dailyGoal = 90; // Sunday is off by default
+    renderRouter(APP_DIR, { initialUrl: '/plan' });
+    fireEvent.press(screen.getByTestId('plan-availability-6-rest'));
+    expect(JSON.parse(mockKvRows.get('etut.studyAvailability.v1') ?? '{}')[6]).toBe(90);
+  });
+
+  it('while the availability is edited the page is anchored to it; the week list scrolls as usual', () => {
+    renderRouter(APP_DIR, { initialUrl: '/plan' });
+    const anchor = () => screen.getByTestId('plan-screen').props.maintainVisibleContentPosition;
+    expect(anchor()).toEqual({ minIndexForVisible: 0 });
+    fireEvent(screen.getByTestId('plan-availability-area'), 'touchStart');
+    expect(anchor()).toEqual({ minIndexForVisible: 2 });
+    fireEvent(screen.getByTestId('plan-week'), 'touchStart');
+    expect(anchor()).toEqual({ minIndexForVisible: 0 });
   });
 
   it('a daily goal above 8 hours: the default week is capped at 8 hours and "−" is stored', () => {
     memory.dailyGoal = 600;
     renderRouter(APP_DIR, { initialUrl: '/plan' });
     // Mon–Sat 480 dk, Sunday off: 6 × 8 sa.
-    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 48 sa 0 dk');
+    expect(screen.getByTestId('plan-week-total').props.children).toBe('Haftalık toplam: 48 sa');
     fireEvent.press(screen.getByTestId('plan-availability-0-minus'));
     expect(JSON.parse(mockKvRows.get('etut.studyAvailability.v1') ?? 'null')).toEqual({
       0: 465, 1: 480, 2: 480, 3: 480, 4: 480, 5: 480, 6: 0,

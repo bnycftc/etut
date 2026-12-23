@@ -50,6 +50,7 @@ jest.mock('expo-sqlite', () => {
           record.exec.push(sql);
           db.exec(sql);
         },
+        isInTransactionSync: () => db.isTransaction,
         withTransactionSync: (fn: () => void) => {
           db.exec('BEGIN');
           try {
@@ -171,6 +172,9 @@ jest.mock('../system/notifications', () => ({
     onOpen: () => () => {},
   },
 }));
+
+// Most tests press Bitir right after Başla, as no finger can: the double-tap guard is off for them.
+jest.mock('../ui/use-settling', () => ({ useSettling: () => false }));
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: async (tag: string) => {
@@ -1114,13 +1118,13 @@ describe('timer on the real storage', () => {
     act(() => jest.setSystemTime(T0 + 332 * MIN));
     emitAppState('active', from);
     expect(screen.getByTestId('away-title').props.children).toBe('3 saatten uzun uygulamanın dışındaydın.');
-    expect(screen.getByText('İlk 3 saat sayaç saymaya devam etti, sonraki 2 sa 0 dk mola sayıldı.')).toBeTruthy();
+    expect(screen.getByText('İlk 3 saat sayaç saymaya devam etti, sonraki 2 sa mola sayıldı.')).toBeTruthy();
     // Unanswered, "Bitir" asks the same.
     finish();
     expect(screen.getByTestId('finish-check-title').props.children).toBe(
       'Bitirmeden önce: 3 saatten uzun uygulamanın dışındaydın.',
     );
-    expect(screen.getByText('İlk 3 saat sayaç saymaya devam etti. Sonraki 2 sa 0 dk çalışma mıydı?')).toBeTruthy();
+    expect(screen.getByText('İlk 3 saat sayaç saymaya devam etti. Sonraki 2 sa çalışma mıydı?')).toBeTruthy();
     fireEvent.press(screen.getByTestId('finish-away-break'));
     expect(allSessions()[0].durationMs).toBe(212 * MIN);
   });
@@ -1168,7 +1172,7 @@ describe('timer on the real storage', () => {
     emitAppState('background', from);
     act(() => jest.setSystemTime(T0 + 61 * MIN));
     emitAppState('active', from);
-    expect(screen.getByTestId('away-title').props.children).toBe('1 sa 0 dk uygulamanın dışındaydın.');
+    expect(screen.getByTestId('away-title').props.children).toBe('1 sa uygulamanın dışındaydın.');
     // Now the network sets the clock two hours back, before the start.
     at(T0 - 2 * HOUR);
     act(() => jest.advanceTimersByTime(5_000));
@@ -1197,7 +1201,7 @@ describe('timer on the real storage', () => {
     start();
     at(T0 + 25 * HOUR);
     finish();
-    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 25 sa 0 dk sürmüş görünüyor.');
+    expect(screen.getByTestId('finish-check-title').props.children).toBe('Bu oturum 25 sa sürmüş görünüyor.');
     expect(allSessions()).toEqual([]);
     fireEvent.press(screen.getByTestId('finish-long-all'));
     expect(allSessions()).toHaveLength(1);
@@ -1263,7 +1267,7 @@ describe('timer on the real storage', () => {
     expect(allSessions()[0].durationMs).toBe(10 * HOUR);
     expect(screen.queryByTestId('finish-goal-reached')).toBeNull();
     expect(screen.getByTestId('finish-detail').props.children).toContain('Hedef: %0 → %90');
-    expect(announce).toHaveBeenCalledWith('Kaydedildi: 10 sa 0 dk. Bugün toplam 10 sa 0 dk.');
+    expect(announce).toHaveBeenCalledWith('Kaydedildi: 10 sa. Bugün toplam 10 sa.');
     announce.mockRestore();
   });
 

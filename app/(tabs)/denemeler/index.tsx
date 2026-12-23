@@ -3,8 +3,10 @@ import { useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import {
+  latestFullPapers,
   MISSED_WINDOW,
   missedSinceMs,
+  mostLostSection,
   parseTargetNet,
   studyTargetForTopic,
   TARGET_WINDOW,
@@ -14,11 +16,14 @@ import {
   topMissedTopics,
 } from '@/domain/exam-analysis';
 import { EXAM_SECTIONS, type ExamKind, examKindsFor, examKindsToShow, formatNet } from '@/domain/net';
+import { subjectOfSection } from '@/domain/report-card';
+import { SUBJECTS_BY_EXAM } from '@/domain/subjects';
 import { toggleStatus } from '@/domain/topics';
 import { useAppState, useStored } from '@/state/app-state';
 import { setSavedExamNotice, useSavedExamNotice } from '@/state/saved-exam-notice';
 import { loadNetTargets, loadPomodoroConfig, loadTimerMode, storeNetTarget } from '@/storage/kv';
 import {
+  getMockExam,
   listAllMarks,
   listExamsNeedingAnalysis,
   listMockExams,
@@ -46,6 +51,8 @@ import { NetChart } from '@/ui/net-chart';
 import { space, usePalette } from '@/ui/theme';
 
 const CHART_LIMIT = 10;
+/** Subjects with a report card (`app/karne/[subject].tsx`). */
+const KNOWN_SUBJECTS = new Set(Object.values(SUBJECTS_BY_EXAM).flat());
 /** Under a minute reads as no time ("0 dk" would look like a mistake). */
 const MINUTE_MS = 60_000;
 /** Exam rows drawn at first and per "Daha fazla göster" (the list is not virtualised). */
@@ -114,6 +121,19 @@ export default function ExamsScreen() {
     .filter((e) => e.kind === chartKind && e.scope === 'genel')
     .slice(0, CHART_LIMIT)
     .reverse();
+  const mostLost = useStored(`mostLost|${dataVersions.exams}`, () =>
+    mostLostSection(latestFullPapers(exams).flatMap((e) => getMockExam(e.id) ?? [])),
+  );
+  const lostSubject = mostLost === null ? null : subjectOfSection(mostLost.sectionId);
+  const lostText =
+    mostLost === null
+      ? ''
+      : tr.trend.mostLost(
+          mostLost.exams,
+          tr.examKind(mostLost.kind),
+          tr.subject(mostLost.sectionId),
+          formatNet(mostLost.loss),
+        );
   const paperQuestions = sections.reduce((sum, s) => sum + s.questions, 0);
 
   const key = chartKind === null || section === null ? '' : targetKey(chartKind, section.id);
@@ -213,6 +233,27 @@ export default function ExamsScreen() {
           />
         </Card>
       ) : null}
+
+      {lostSubject === null ? null : KNOWN_SUBJECTS.has(lostSubject) ? (
+        <Pressable
+          testID="exams-most-lost"
+          accessibilityRole="button"
+          accessibilityLabel={lostText}
+          accessibilityHint={tr.trend.mostLostHint}
+          onPress={() => router.push({ pathname: '/karne/[subject]', params: { subject: lostSubject } })}
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+          <Card>
+            <Row>
+              <Label style={{ flex: 1 }}>{lostText}</Label>
+              <Icon name="chevron" color={c.textMuted} size={16} />
+            </Row>
+          </Card>
+        </Pressable>
+      ) : (
+        <Card testID="exams-most-lost">
+          <Label>{lostText}</Label>
+        </Card>
+      )}
 
       {/* Before the first exam there is nothing to chart or compare: only the buttons and the empty state. */}
       {exams.length > 0 && chartKind !== null && section !== null ? (

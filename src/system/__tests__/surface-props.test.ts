@@ -157,7 +157,7 @@ describe('widget props', () => {
       total: '50 dk',
       countingFrom: null,
       runningNote: null,
-      goalLine: 'Hedef 1 sa 0 dk',
+      goalLine: 'Hedef 1 sa',
       goalRatio: 50 / 60,
       goalFrom: null,
       goalTo: null,

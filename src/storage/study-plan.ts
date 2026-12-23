@@ -17,6 +17,7 @@ import {
   buildWeekPlan,
   type BuildWeekPlanInput,
   defaultAvailability,
+  defaultStudyMinutes,
   type PlanBlock,
   type StudiedToday,
   todayBlocks,
@@ -78,6 +79,11 @@ export function saveAvailability(availability: Availability | null): void {
 /** The stored availability, or the default from the daily goal. */
 export function availabilityOrDefault(): Availability {
   return loadAvailability() ?? defaultAvailability(loadDailyGoal());
+}
+
+/** What "Dinlen" off gives a day that had no other value on the screen. */
+export function studyMinutesOrDefault(day: Weekday): number {
+  return defaultStudyMinutes(day, loadDailyGoal());
 }
 
 /** Monday of the Istanbul week that holds `today`. */

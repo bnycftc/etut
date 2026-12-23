@@ -3,6 +3,8 @@ import {
   blankCount,
   chartScale,
   type ExamTopicMark,
+  latestFullPapers,
+  mostLostSection,
   netTrend,
   studyTargetForTopic,
   examNeedsAnalysis,
@@ -227,6 +229,51 @@ describe('editing a saved exam keeps its analysis', () => {
     expect(analysisAfterEdit(perfect, 'TYT', [score(38, 2)], 200)).toEqual({ marks: [], analysisDoneAt: null });
     // Still pending stays pending.
     expect(analysisAfterEdit({ ...before, analysisDoneAt: null }, 'TYT', before.scores, 200).analysisDoneAt).toBeNull();
+  });
+});
+
+describe('the lesson that costs the most net', () => {
+  const s = (sectionId: string, questions: number, correct: number, wrong: number) => ({
+    sectionId,
+    questions,
+    correct,
+    wrong,
+  });
+  const paper = (kind: 'TYT' | 'AYT_SAY', scores: ReturnType<typeof s>[], scope: 'genel' | 'brans' = 'genel') => ({
+    kind,
+    scope,
+    scores,
+  });
+
+  it('takes the last 3 full papers of the latest exam kind', () => {
+    const exams = [
+      paper('TYT', [], 'brans'),
+      paper('AYT_SAY', []),
+      paper('TYT', [s('turkce', 40, 1, 0)]),
+      paper('TYT', [s('turkce', 40, 2, 0)]),
+      paper('TYT', [s('turkce', 40, 3, 0)]),
+      paper('TYT', [s('turkce', 40, 4, 0)]),
+    ];
+    expect(latestFullPapers(exams)).toEqual([exams[2], exams[3], exams[4]]);
+    expect(latestFullPapers([])).toEqual([]);
+    expect(latestFullPapers([paper('TYT', [], 'brans')])).toEqual([]);
+  });
+
+  it('averages questions minus net; blanks and wrongs both cost', () => {
+    const papers = [
+      paper('TYT', [s('turkce', 40, 30, 0), s('matematik', 40, 20, 4)]),
+      paper('TYT', [s('turkce', 40, 30, 0), s('matematik', 40, 30, 0)]),
+    ];
+    // Matematik: (40 - 19) and (40 - 30), on average 15.5; Türkçe 10.
+    expect(mostLostSection(papers)).toMatchObject({ sectionId: 'matematik', loss: 15.5, exams: 2 });
+  });
+
+  it('a tie goes to the first section of the exam; no paper or no loss gives nothing', () => {
+    expect(
+      mostLostSection([paper('TYT', [s('matematik', 40, 30, 0), s('turkce', 40, 30, 0)])])?.sectionId,
+    ).toBe('turkce');
+    expect(mostLostSection([])).toBeNull();
+    expect(mostLostSection([paper('TYT', [s('turkce', 40, 40, 0)])])).toBeNull();
   });
 });
 

@@ -8,13 +8,14 @@ import {
   Text,
   TextInput,
   type TextStyle,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { tr } from '../strings';
 import { announce } from './feedback';
 import { Icon, type IconName } from './icon';
-import { ScreenTop } from './screen-top';
+import { ScreenTop, useHasScreenTop } from './screen-top';
 import { MAX_FONT_SCALE, space, typography, useLargeText, usePalette } from './theme';
 
 /**
@@ -27,17 +28,31 @@ export function Screen({
   children,
   testID,
   ref,
+  ignoreTouches = false,
+  anchorIndex,
 }: {
   children: ReactNode;
   testID?: string;
+  /** Touches do nothing for the moment (VoiceOver still reads the screen). */
+  ignoreTouches?: boolean;
+  /**
+   * When content above it grows or shrinks, the first visible child from this one on stays where it
+   * is on screen. Set it for the screen's whole life (the number may change).
+   */
+  anchorIndex?: number;
   /** The scroll view, for a screen that brings new content at the top into view. */
   ref?: Ref<ScrollView>;
 }) {
   const c = usePalette();
+  const hasTop = useHasScreenTop();
   return (
     <ScrollView
       ref={ref}
       testID={testID}
+      pointerEvents={ignoreTouches ? 'none' : 'auto'}
+      maintainVisibleContentPosition={
+        anchorIndex === undefined ? undefined : { minIndexForVisible: anchorIndex + (hasTop ? 1 : 0) }
+      }
       style={{ flex: 1, backgroundColor: c.background }}
       // iOS: under a transparent large-title header and the tab bar the content starts below
       // the bars and scrolls under them; the large title collapses only with this.
@@ -491,7 +506,7 @@ export function Chip({
       hitSlop={4}
       style={[
         styles.chip,
-        color || badge !== undefined ? styles.chipWithDot : null,
+        color ? styles.chipWithDot : null,
         {
           backgroundColor: fill,
           borderColor: selected ? fill : c.controlBorder,
@@ -502,8 +517,15 @@ export function Chip({
       {color ? <Dot color={selected ? label : color} /> : null}
       <Text style={{ color: label, fontSize: 15, flexShrink: 1 }}>{title}</Text>
       {badge !== undefined ? (
-        <View style={[styles.badge, { backgroundColor: selected ? label : c.primary }]}>
-          <Text style={{ color: selected ? fill : c.onPrimary, fontSize: 13, fontWeight: '700' }}>{badge}</Text>
+        // On the corner, outside the layout: the chip keeps its size when the badge appears.
+        <View pointerEvents="none" style={styles.badgeSlot}>
+          <View style={[styles.badge, { backgroundColor: selected ? label : c.primary }]}>
+            <Text
+              style={{ color: selected ? fill : c.onPrimary, fontSize: 13, fontWeight: '700' }}
+              maxFontSizeMultiplier={1.4}>
+              {badge}
+            </Text>
+          </View>
         </View>
       ) : null}
     </Pressable>
@@ -686,6 +708,7 @@ export function Stepper({
   plusDisabled = false,
   testID,
   accessibilityLabel = label,
+  extra,
 }: {
   label: string;
   value: string;
@@ -696,9 +719,15 @@ export function Stepper({
   testID?: string;
   /** What the buttons announce they change; defaults to `label` (e.g. add the item's name). */
   accessibilityLabel?: string;
+  /**
+   * A small control right after the label, never narrower than its text: where the line is too short
+   * (larger text on a small phone) − value + go to the next line, whatever the value is.
+   */
+  extra?: ReactNode;
 }) {
   const c = usePalette();
   const large = useLargeText();
+  const { fontScale } = useWindowDimensions();
   const button = (symbol: string, a11yLabel: string, onPress: () => void, disabled: boolean, id: string) => (
     <Pressable
       testID={testID ? `${testID}-${id}` : undefined}
@@ -717,11 +746,12 @@ export function Stepper({
     </Pressable>
   );
   return (
-    <View style={large ? styles.stack : styles.row}>
-      <Text style={[styles.muted, { color: c.textMuted }, large ? null : { flex: 1 }]}>{label}</Text>
-      <View style={styles.row}>
+    <View style={large ? styles.stack : extra ? styles.stepWrap : styles.row}>
+      <Text style={[styles.muted, { color: c.textMuted }, large ? null : extra ? { minWidth: 36 } : { flex: 1 }]}>{label}</Text>
+      {extra ? <View style={[styles.row, large ? null : { flexGrow: 1, flexShrink: 0 }]}>{extra}</View> : null}
+      <View style={[styles.row, extra && !large ? styles.stepWrapControls : null]}>
         {button('−', tr.a11y.decrease(accessibilityLabel), onMinus, minusDisabled, 'minus')}
-        <Text style={[styles.body, { color: c.text, minWidth: 64, textAlign: 'center' }, large ? { flex: 1 } : null]}>
+        <Text style={[styles.body, { color: c.text, minWidth: extra ? 80 * fontScale : 64, textAlign: 'center' }, large ? { flex: 1 } : null]}>
           {value}
         </Text>
         {button('+', tr.a11y.increase(accessibilityLabel), onPlus, plusDisabled, 'plus')}
@@ -885,6 +915,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   chipWithDot: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // Wider than a short chip, so the badge text never wraps.
+  badgeSlot: { position: 'absolute', top: -10, right: -6, width: 140, alignItems: 'flex-end' },
   badge: { borderRadius: 999, paddingHorizontal: 6, minWidth: 22, alignItems: 'center' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   row: { flexDirection: 'row', gap: space.md, alignItems: 'center' },
@@ -906,6 +938,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 18,
   },
+  stepWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
+  stepWrapControls: { gap: space.sm, marginLeft: 'auto' },
   stepButton: {
     width: 40,
     height: 40,

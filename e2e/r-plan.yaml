@@ -72,6 +72,17 @@ tags:
 - assertVisible:
     id: plan-availability-0-plus
     enabled: true
+# "Dinlen" does the same in one tap, both ways; Monday stays a rest day at the end.
+- tapOn:
+    id: plan-availability-0-rest
+- assertVisible:
+    id: plan-availability-0-minus
+    enabled: true
+- tapOn:
+    id: plan-availability-0-rest
+- assertVisible:
+    id: plan-availability-0-minus
+    enabled: false
 - takeScreenshot: r-plan-03-musaitlik
 # Monday is now a rest day and the week total went down with it.
 - scrollUntilVisible:

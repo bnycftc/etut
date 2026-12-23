@@ -12,7 +12,13 @@ export function ScreenTopProvider({ value, children }: { value: ReactNode; child
   return <ScreenTopContext.Provider value={value}>{children}</ScreenTopContext.Provider>;
 }
 
+/** Whether there is a band, i.e. one more item before the screen's own first one. */
+export function useHasScreenTop(): boolean {
+  const node = useContext(ScreenTopContext);
+  return node !== null && node !== undefined && node !== false;
+}
+
 export function ScreenTop() {
   const node = useContext(ScreenTopContext);
-  return node === null || node === undefined || node === false ? null : <>{node}</>;
+  return useHasScreenTop() ? <>{node}</> : null;
 }
