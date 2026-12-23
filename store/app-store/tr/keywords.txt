@@ -1,1 +1,1 @@
-tyt,ayt,kpss,sayaç,pomodoro,kronometre,odaklanma,sınav,konu,ders,hedef,süre,mezun,soru,widget
+tyt,ayt,kpss,2027,sınav,konu,ders,soru,program,plan,tekrar,yanlış,pomodoro,geri,sayım,hedef
