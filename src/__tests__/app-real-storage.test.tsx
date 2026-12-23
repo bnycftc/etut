@@ -14,7 +14,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import { AccessibilityInfo, Alert, AppState, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, type AppStateStatus, ScrollView } from 'react-native';
 
 import { type ImportMode, parseBackup } from '../domain/backup';
 import { UNDO_FINISH_MS } from '../domain/finish';
@@ -426,8 +426,12 @@ describe('mock exams on the real database', () => {
     act(() => router.push('/deneme/e1'));
     expect(screen.getByTestId('exam-detail-total').props.children).toBe('47');
 
+    const scrollToEnd = jest.mocked(ScrollView.prototype.scrollToEnd);
+    scrollToEnd.mockClear();
     fireEvent.press(screen.getByRole('button', { name: 'Sil' }));
     expect(screen.getByText('Bu deneme silinsin mi?')).toBeTruthy();
+    // The question opens at the end of the page: it is brought into view.
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
     fireEvent.press(screen.getByRole('button', { name: 'Vazgeç' }));
     expect(screen.queryByText('Bu deneme silinsin mi?')).toBeNull();
     expect(getMockExam('e1')).not.toBeNull();
@@ -567,7 +571,7 @@ describe('daily goal history on the real storage', () => {
     }
     kv.storeDailyGoal(60, '2026-10-01');
     renderRouter(APP_DIR, { initialUrl: '/' });
-    expect(screen.getByTestId('streak').props.accessibilityLabel).toBe('Seri: 3 gün');
+    expect(screen.getByTestId('streak').props.accessibilityLabel).toMatch(/^Seri: 3 gün\./);
 
     fireEvent.press(screen.getByTestId('goal-edit'));
     fireEvent.press(screen.getByTestId('goal-preset-120'));
@@ -578,7 +582,7 @@ describe('daily goal history on the real storage', () => {
       { from: '2026-10-01', minutes: 60 },
       { from: '2026-10-07', minutes: 120 },
     ]);
-    expect(screen.getByTestId('streak').props.accessibilityLabel).toBe('Seri: 3 gün');
+    expect(screen.getByTestId('streak').props.accessibilityLabel).toMatch(/^Seri: 3 gün\./);
     // The widget (already on the new goal) counts the same way.
     expect(mockSurfaces.widget[0].props.goalLine).toContain('2 sa');
     expect(mockSurfaces.widget[0].props.streakLine).toBe('Seri: 3 gün');
@@ -607,7 +611,7 @@ describe('daily goal history on the real storage', () => {
       { from: '2026-10-08', minutes: 120 },
     ]);
     expect(screen.getByTestId('goal-progress').props.children).toBe('Bugünkü hedefini tutturdun.');
-    expect(screen.getByTestId('streak').props.accessibilityLabel).toBe('Seri: 1 gün');
+    expect(screen.getByTestId('streak').props.accessibilityLabel).toMatch(/^Seri: 1 gün\./);
     // The widget judges today by today's goal too.
     expect(mockSurfaces.widget[0].props.goalLine).toBe('Hedef tamam');
     act(() => router.push('/ayarlar'));
@@ -1061,7 +1065,7 @@ describe('timer on the real storage', () => {
     expect(screen.getByTestId('finish-detail').props.children).not.toContain('Hedef:');
     expect(screen.getByTestId('today-total').props.children).toBe('0 dk');
     // Tuesday met the 75 min goal with this one session; Wednesday is not over.
-    expect(screen.getByTestId('streak').props.accessibilityLabel).toBe('Seri: 1 gün');
+    expect(screen.getByTestId('streak').props.accessibilityLabel).toMatch(/^Seri: 1 gün\./);
 
     const id = allSessions()[0].id;
     act(() => router.push('/gecmis'));
@@ -1285,7 +1289,7 @@ describe('timer on the real storage', () => {
     expect(allSessions()).toHaveLength(1);
     expect(allSessions()[0].questions).toBe(35);
     // Read back from the database into today's line.
-    expect(screen.getByTestId('today-questions').props.children).toBe('· 35 soru');
+    expect(screen.getByTestId('today-questions').props.children).toBe('35 soru');
   });
 
   it('a topic marked in the summary is stored; "Geri al" puts the earlier mark back with its time', () => {

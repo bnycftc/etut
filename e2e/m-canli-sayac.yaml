@@ -105,6 +105,7 @@ tags:
     commands:
       - tapOn:
           id: away-credit
+          retryTapIfNoChange: true
 # Away, now with Live Activities allowed: leave the app again with the rule "Sor". The
 # last update before the app is suspended says "Uygulamadan çıktın · 10 sn sonra mola
 # sayılır" and carries the away fields with a stale date 10 s later, when the activity should
@@ -167,6 +168,7 @@ tags:
     timeout: 15000
 - tapOn:
     id: away-credit
+    retryTapIfNoChange: true
 # Paused: the Live Activity freezes at the paused value.
 - tapOn:
     id: timer-pause

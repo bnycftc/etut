@@ -49,7 +49,7 @@ import { announce, hapticSuccess, hapticTap } from '@/ui/feedback';
 import { SavedMark } from '@/ui/finish-moment';
 import { formatDuration, formatStudyTime, topicLabel } from '@/ui/format';
 import { Icon } from '@/ui/icon';
-import { InfoLink } from '@/ui/info-link';
+import { InfoLink, openGuide } from '@/ui/info-link';
 import { easeNextLayout, useReducedMotion } from '@/ui/motion';
 import { Ring } from '@/ui/ring';
 import { subjectColor, subjectTint } from '@/ui/subject-colors';
@@ -68,6 +68,9 @@ const PHASE_SIGNAL_MAX_GAP_MS = 3_000;
 
 /** Around the goal line on the "Bugün" card (13 pt text, 15–16 pt tall): a touch target of 44 pt or more. */
 const GOAL_LINE_SLOP = { top: 15, bottom: 15 };
+
+/** Around the streak badge (about 26 pt tall): 44 pt or more; none on the left, next to the countdown's (i). */
+const STREAK_SLOP = { top: 10, bottom: 10, left: 0, right: 10 };
 
 /** What the summary after "Bitir" shows; frozen at that moment. */
 interface Finished {
@@ -119,6 +122,7 @@ export default function TimerScreen() {
   const [pickedTopic, setTopicId] = useState<string | null>(null);
   const topicId = topicOfSubject(examType, yksArea, subjectId, pickedTopic);
   const [lastFinished, setFinished] = useState<Finished | null>(null);
+  const [undoWidth, setUndoWidth] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   // iOS: the content starts under the transparent large-title bar (`Screen`'s automatic insets), so
   // the top of the screen is at minus the bar's height, not at 0 (that would leave the summary's
@@ -262,7 +266,8 @@ export default function TimerScreen() {
   const finishCheck = useFinishCheck(finish);
   // A double tap on Başla or Bitir must not press what takes the button's place: the other controls,
   // or the question of Bitir (the away card above goes with it, so its answers move under the finger).
-  const settling = useSettling(`${active !== null}|${finishCheck.open}`);
+  // The same for an answer on the away card: the card goes, and Mola and Bitir move up into its place.
+  const settling = useSettling(`${active !== null}|${finishCheck.open}|${away !== null}`);
   // App Store rating (X-7): after a session that keeps a 7-day goal streak, once "Geri al" is gone.
   useReviewAfterFinish(finished !== null && !finished.undoable ? finished : null, streak?.todayMet ? streak.current : 0);
 
@@ -370,6 +375,25 @@ export default function TimerScreen() {
       <Button compact testID="goal-set" kind="secondary" title={tr.goal.set} onPress={openGoal} />
     );
 
+  // What today's total holds besides timer time: "73 soru · 15 dk elle eklendi", only the parts there are.
+  const todayParts = [
+    todayQuestions > 0 ? tr.timer.todayQuestions(todayQuestions) : null,
+    todayManual > 0 ? tr.timer.manualPart(formatDuration(todayManual)) : null,
+  ].filter((part) => part !== null);
+
+  // A tonal red step back (it deletes the record).
+  const undoButton =
+    finished !== null && finished.undoable ? (
+      <Button
+        compact
+        testID="finish-undo"
+        kind="dangerSoft"
+        title={tr.finish.undo}
+        accessibilityHint={finished.topicBefore !== undefined ? tr.finish.undoHintTopic : tr.finish.undoHint}
+        onPress={undo}
+      />
+    ) : null;
+
   return (
     <Screen testID="timer-screen" ref={scrollRef} ignoreTouches={settling}>
       <TimerKeepAwake running={running} />
@@ -380,27 +404,26 @@ export default function TimerScreen() {
           time just saved, and today's total steps down to a muted line. */}
       <Card tone="hero" testID="today-card">
         {countdown !== null || streakDays !== null ? (
-          <View style={styles.heroHead}>
-            <View style={large ? styles.heroTopStack : styles.heroTop}>
-              {countdown}
-              {streakDays !== null ? (
-                <View
-                  testID="streak"
-                  accessible
-                  accessibilityLabel={tr.goal.streak(streakDays)}
-                  style={[styles.badge, large ? null : styles.badgeEnd, { backgroundColor: c.surface }]}>
-                  <Icon name="streak" color={c.streak} size={16} />
-                  <Text style={[styles.badgeText, { color: c.streak }]}>{tr.goal.streakBadge(streakDays)}</Text>
-                </View>
-              ) : null}
-            </View>
+          <View style={large ? styles.heroTopStack : styles.heroTop}>
+            {countdown}
             {streakDays !== null ? (
-              <View style={[styles.inline, large ? null : styles.toEnd]}>
-                <Label variant="small" testID="streak-rest" style={{ flexShrink: 1, textAlign: large ? 'left' : 'right' }}>
-                  {tr.goal.restRule}
-                </Label>
-                <InfoLink testID="streak-info" section="seri" term={tr.infoLink.streak} />
-              </View>
+              // The badge itself opens the rule (one rest day a week); it is read out with the streak.
+              <Pressable
+                testID="streak"
+                accessibilityRole="link"
+                accessibilityLabel={tr.goal.streakA11y(streakDays)}
+                accessibilityHint={tr.infoLink.a11y(tr.infoLink.streak)}
+                hitSlop={STREAK_SLOP}
+                onPress={() => openGuide('seri')}
+                style={({ pressed }) => [
+                  styles.badge,
+                  large ? null : styles.badgeEnd,
+                  { backgroundColor: c.surface, opacity: pressed ? 0.6 : 1 },
+                ]}>
+                <Icon name="streak" color={c.streak} size={16} />
+                <Text style={[styles.badgeText, { color: c.streak }]}>{tr.goal.streakBadge(streakDays)}</Text>
+                <Icon name="info" color={c.accent} size={14} />
+              </Pressable>
             ) : null}
           </View>
         ) : null}
@@ -424,16 +447,23 @@ export default function TimerScreen() {
                     {tr.finish.goalReached}
                   </Text>
                 ) : null}
-                {/* Separate texts, not one sentence: E2E finds today-total by its id on iOS too. */}
+                {/* Separate texts, not one sentence: E2E finds today-total by its id on iOS too. A "·"
+                    keeps to the part before it, so a wrapped line never starts with one. */}
                 <View testID="finish-today" style={styles.todayLine}>
                   <Label variant="muted">{tr.timer.today}</Label>
-                  <Label variant="muted" testID="today-total">
-                    {formatStudyTime(todayTotal)}
-                  </Label>
-                  {todayQuestions > 0 ? (
-                    <Label variant="muted" testID="today-questions">
-                      {tr.timer.todayQuestions(todayQuestions)}
+                  <View style={styles.todayPart}>
+                    <Label variant="muted" testID="today-total">
+                      {formatStudyTime(todayTotal)}
                     </Label>
+                    {todayQuestions > 0 || goalStreak !== null ? <PartDot /> : null}
+                  </View>
+                  {todayQuestions > 0 ? (
+                    <View style={styles.todayPart}>
+                      <Label variant="muted" testID="today-questions">
+                        {tr.timer.todayQuestions(todayQuestions)}
+                      </Label>
+                      {goalStreak !== null ? <PartDot /> : null}
+                    </View>
                   ) : null}
                   {goalStreak !== null ? (
                     <Label variant="muted">{tr.finish.todayGoal(formatDuration(goalStreak.goal * 60_000))}</Label>
@@ -442,12 +472,24 @@ export default function TimerScreen() {
               </View>
               {ring}
             </ResponsiveRow>
-            <Label variant="muted" testID="finish-detail">
-              {(topicLabel(finished.topicId)
-                ? tr.finish.studiedTopic(tr.subject(finished.subjectId), topicLabel(finished.topicId) ?? '')
-                : tr.finish.studied(tr.subject(finished.subjectId))) +
-                (step !== null && showsGoalStep(step) ? ` · ${tr.finish.goalStep(step.beforePercent, step.afterPercent)}` : '')}
-            </Label>
+            {/* "Geri al" at the end of this line; at accessibility text sizes it is last, on its own. */}
+            <View style={[styles.inline, styles.detailLine]}>
+              <Label variant="muted" testID="finish-detail" style={styles.grow}>
+                {(topicLabel(finished.topicId)
+                  ? tr.finish.studiedTopic(tr.subject(finished.subjectId), topicLabel(finished.topicId) ?? '')
+                  : tr.finish.studied(tr.subject(finished.subjectId))) +
+                  (step !== null && showsGoalStep(step) ? `\u00a0· ${tr.finish.goalStep(step.beforePercent, step.afterPercent)}` : '')}
+              </Label>
+              {large ? null : (
+                // Keeps its width when the button goes: a detail on three lines stays on three.
+                <View
+                  testID="finish-undo-slot"
+                  onLayout={(e) => setUndoWidth(e.nativeEvent.layout.width)}
+                  style={undoButton === null ? { width: undoWidth } : null}>
+                  {undoButton}
+                </View>
+              )}
+            </View>
             {finished.addedToYesterday ? (
               <Label variant="small" testID="finish-yesterday">
                 {tr.finish.addedToYesterday}
@@ -486,37 +528,20 @@ export default function TimerScreen() {
                 }}
               />
             ) : null}
-            {finished.undoable ? (
-              // A tonal red step back (it deletes the record), last and at the end of the line.
-              <View style={[styles.inline, styles.toEnd]}>
-                <Button
-                  compact
-                  testID="finish-undo"
-                  kind="dangerSoft"
-                  title={tr.finish.undo}
-                  accessibilityHint={finished.topicBefore !== undefined ? tr.finish.undoHintTopic : tr.finish.undoHint}
-                  onPress={undo}
-                />
-              </View>
-            ) : null}
+            {large && undoButton !== null ? <View style={[styles.inline, styles.toEnd]}>{undoButton}</View> : null}
           </View>
         ) : (
           <>
             <ResponsiveRow>
               <View style={styles.grow}>
                 <Label variant="muted">{tr.timer.today}</Label>
-                <View style={styles.totalLine}>
-                  <Label variant="display" testID="today-total" accessibilityLabel={formatStudyTime(todayTotal)}>
-                    {todayTotal > 0 && todayTotal < 60_000 ? tr.timer.lessThanMinuteShort : formatStudyTime(todayTotal)}
+                <Label variant="display" testID="today-total" accessibilityLabel={formatStudyTime(todayTotal)}>
+                  {todayTotal > 0 && todayTotal < 60_000 ? tr.timer.lessThanMinuteShort : formatStudyTime(todayTotal)}
+                </Label>
+                {todayParts.length > 0 ? (
+                  <Label variant="small" testID="today-parts">
+                    {todayParts.join('\u00a0· ')}
                   </Label>
-                  {todayQuestions > 0 ? (
-                    <Label variant="muted" testID="today-questions">
-                      {tr.timer.todayQuestions(todayQuestions)}
-                    </Label>
-                  ) : null}
-                </View>
-                {todayManual > 0 ? (
-                  <Label variant="small">{tr.timer.manualPart(formatDuration(todayManual))}</Label>
                 ) : null}
               </View>
               {ring}
@@ -792,6 +817,15 @@ function leftA11y(ms: number): string {
   return tr.pomodoro.leftA11y(hours, minutes, seconds);
 }
 
+/** The "·" after a part of the summary's today line. Decorative: not read out. */
+function PartDot() {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Label variant="muted">·</Label>
+    </View>
+  );
+}
+
 /** "Dün bu saate kadar 1 sa 20 dk · Geçen hafta bu zamana kadar 5 sa": only the parts with time. */
 function CompareLine({ line }: { line: ComparisonLine }) {
   const parts: { testID: string; label: string; ms: number }[] = [];
@@ -801,7 +835,7 @@ function CompareLine({ line }: { line: ComparisonLine }) {
     <Label variant="small" testID="compare-line">
       {parts.map((p, i) => (
         <Fragment key={p.testID}>
-          {i > 0 ? ' · ' : ''}
+          {i > 0 ? '\u00a0· ' : ''}
           {p.label} <Text testID={p.testID}>{formatStudyTime(p.ms)}</Text>
         </Fragment>
       ))}
@@ -814,9 +848,8 @@ const styles = StyleSheet.create({
   clock: { ...typography.clock, textAlign: 'center' },
   grow: { flexGrow: 1, flexShrink: 1 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heroHead: { gap: space.xs },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  // Accessibility text sizes: the countdown, the badge and its hint one under the other.
+  // Accessibility text sizes: the countdown and the badge one under the other.
   heroTopStack: { flexDirection: 'column', alignItems: 'flex-start', gap: space.xs },
   countdown: { ...typography.small, fontWeight: '600', flexShrink: 1 },
   badge: {
@@ -833,8 +866,10 @@ const styles = StyleSheet.create({
   toEnd: { justifyContent: 'flex-end' },
   goalLine: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start' },
   modeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
-  totalLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: space.sm },
   // After Bitir: "Bugün 3 sa 5 dk · hedef 3 sa", muted, wrapping between its parts.
   todayLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.xs },
+  todayPart: { flexDirection: 'row', alignItems: 'baseline', columnGap: space.xs, flexShrink: 1 },
+  // As tall as "Geri al" (a compact button), so nothing below moves up when it goes.
+  detailLine: { minHeight: 36 },
   status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
 });

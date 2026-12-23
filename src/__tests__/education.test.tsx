@@ -386,8 +386,7 @@ describe('the (i) link next to a term', () => {
     memory.dailyGoal = 30;
     memory.sessions = studiedOnPastDays(2);
     renderRouter(APP_DIR, { initialUrl: '/' });
-    expect(screen.getByTestId('streak')).toBeTruthy();
-    fireEvent.press(screen.getByTestId('streak-info'));
+    fireEvent.press(screen.getByTestId('streak'));
     expect(outlined('guide-section-seri')).toBe(true);
   });
 
