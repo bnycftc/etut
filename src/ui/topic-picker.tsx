@@ -26,6 +26,7 @@ export function TopicPicker({
   const groups = topicGroupsForSubject(examType, yksArea, subjectId);
   if (groups.length === 0) return null;
   const showPaper = groups.length > 1;
+  const picked = topicLabel(topicId);
 
   return (
     <View style={{ gap: 8 }}>
@@ -33,7 +34,7 @@ export function TopicPicker({
       <ResponsiveRow>
         <View style={{ flexGrow: 1, flexShrink: 1 }}>
           <Label variant="small">{tr.topicPicker.title}</Label>
-          <Label variant="muted">{topicLabel(topicId) ?? tr.topicPicker.none}</Label>
+          {picked ? <Label variant="muted">{picked}</Label> : null}
         </View>
         <Button
           compact

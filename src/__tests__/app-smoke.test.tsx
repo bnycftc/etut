@@ -23,6 +23,7 @@ import {
   Vibration,
 } from 'react-native';
 
+import { topicGroupsForSubject } from '../domain/curriculum';
 import { UNDO_FINISH_MS } from '../domain/finish';
 import { GroupsTeaser } from '../ui/groups-teaser';
 import { useReducedMotion } from '../ui/motion';
@@ -1292,6 +1293,10 @@ describe('topic tracking', () => {
   it('changing the subject clears the topic', () => {
     renderRouter(APP_DIR, { initialUrl: '/' });
     fireEvent.press(screen.getByText('Fizik'));
+    // Nothing picked: one line only, no second line saying so.
+    expect(screen.getByText('Konu (isteğe bağlı)')).toBeTruthy();
+    expect(screen.queryByText('Konu seçilmedi')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Konu seç' })).toBeTruthy();
     fireEvent.press(screen.getByTestId('topic-picker-toggle'));
     fireEvent.press(screen.getByTestId('topic-tyt.fizik.basinc'));
     fireEvent.press(screen.getByText('Kimya'));
@@ -6071,9 +6076,9 @@ describe('study plan (0.5.0)', () => {
     renderRouter(APP_DIR, { initialUrl: '/' });
     const order = screen.getAllByTestId(/^(timer-start|review-queue|plan-card)$/).map((n) => n.props.testID as string);
     expect(order).toEqual(['timer-start', 'review-queue', 'plan-card']);
-    // Only what is shown for today is counted; the rest is on the button.
+    // Only what is shown for today is counted; the button gives no count.
     expect(screen.getByText('Bugün tekrar: 3 konu')).toBeTruthy();
-    expect(screen.getByText('Sıradaki 1 konuyu da göster')).toBeTruthy();
+    expect(screen.getByText('Daha fazla göster')).toBeTruthy();
     expect(screen.getByTestId('review-queue-tyt.fizik.basinc').props.accessibilityLabel).toMatch(
       /, Fizik · tekrar lazım dedin$/,
     );
@@ -6087,6 +6092,25 @@ describe('study plan (0.5.0)', () => {
     act(() => router.back());
     fireEvent.press(screen.getByTestId('timer-start'));
     expect(screen.queryByTestId('review-queue')).toBeNull();
+  });
+
+  it('review card with a long queue: each press adds at most 10, the button goes when all are shown', () => {
+    const ids = topicGroupsForSubject('YKS', 'sayisal', 'matematik')
+      .flatMap((g) => g.topics.map((t) => t.id))
+      .filter((id) => id.startsWith('tyt.'))
+      .slice(0, 15);
+    expect(ids).toHaveLength(15);
+    memory.topicStatuses = Object.fromEntries(ids.map((id) => [id, 'review' as const]));
+    memory.topicTimes = Object.fromEntries(ids.map((id) => [id, Date.parse('2026-10-01T09:00:00Z')]));
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(3);
+    fireEvent.press(screen.getByTestId('review-queue-all'));
+    expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(13);
+    expect(screen.getByText('Daha fazla göster')).toBeTruthy();
+    expect(screen.getByText('Bugün tekrar: 3 konu')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('review-queue-all'));
+    expect(screen.getAllByTestId(/^review-queue-tyt/)).toHaveLength(15);
+    expect(screen.queryByTestId('review-queue-all')).toBeNull();
   });
 
   it.each([1, 3])('review card with %i due topics (up to the limit): all shown, no button', (n) => {
