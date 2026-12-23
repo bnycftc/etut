@@ -25,6 +25,7 @@ import { formatDay, formatDuration, formatStudyTime } from '@/ui/format';
 import { InfoLink } from '@/ui/info-link';
 import { subjectColor } from '@/ui/subject-colors';
 import { space, usePalette } from '@/ui/theme';
+import { useSettling } from '@/ui/use-settling';
 
 const LIST_DAYS = 30;
 
@@ -62,6 +63,8 @@ export default function HistoryScreen() {
   }
   const [openDay, setOpenDay] = useState<DayKey | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  // A double tap on "Sil" must not answer the question that takes its place.
+  const settling = useSettling(confirmingId ?? '');
   const remove = (id: string) => {
     deleteTimerSession(id);
     syncManualDeleted(id);
@@ -70,7 +73,7 @@ export default function HistoryScreen() {
   };
 
   return (
-    <Screen>
+    <Screen ignoreTouches={settling}>
       <Card>
         <Label variant="heading">{tr.history.last7}</Label>
         <BarChart
@@ -176,7 +179,7 @@ export default function HistoryScreen() {
                       <Button
                         compact
                         testID={`history-delete-${s.id}`}
-                        kind="secondary"
+                        kind="dangerSoft"
                         title={tr.common.delete}
                         accessibilityLabel={tr.history.deleteA11y(line)}
                         onPress={() => setConfirmingId(s.id)}

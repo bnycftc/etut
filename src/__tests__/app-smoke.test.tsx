@@ -2161,6 +2161,29 @@ describe('mock exam entry, editing and charts', () => {
     expect(screen.queryByTestId('exam-detail-rounding')).toBeNull();
   });
 
+  it.each(['/deneme/e1', '/elle-ekle', '/gecmis'] as const)('%s: a double tap on "Sil" asks and does not delete', (initialUrl) => {
+    jest.useFakeTimers();
+    mockSettling.on = true;
+    const startedAt = Date.now() - 2 * 3_600_000;
+    memory.exams = [TYT_E1];
+    memory.sessions = [
+      { id: 's1', subjectId: 'fizik', topicId: null, startedAt, endedAt: startedAt + 1_800_000, pauses: [], durationMs: 1_800_000, source: initialUrl === '/gecmis' ? 'timer' : 'manual' },
+    ];
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    act(() => router.push(initialUrl));
+    if (initialUrl === '/gecmis') fireEvent.press(screen.getByTestId(/^history-sessions-/));
+    const tapDelete = () => fireEvent.press(screen.getByRole('button', { name: /^Sil/ }));
+    const left = () => memory.exams.length + memory.sessions.length;
+    tapDelete();
+    // The second tap lands on the "Sil" of the question.
+    expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeTruthy();
+    tapDelete();
+    expect(left()).toBe(2);
+    act(() => jest.advanceTimersByTime(400));
+    tapDelete();
+    expect(left()).toBe(1);
+  });
+
   it('exam detail: LGS section nets that do not add up to the total get a note', () => {
     memory.profile = { ...ADULT_SAYISAL, examType: 'LGS', yksArea: null };
     const s = (sectionId: string, questions: number, correct: number, wrong: number) => ({ sectionId, questions, correct, wrong });

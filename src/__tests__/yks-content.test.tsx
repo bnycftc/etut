@@ -375,7 +375,8 @@ describe('Konular and the topic detail', () => {
   it('a topic never studied says so', () => {
     renderRouter(APP_DIR, { initialUrl: `/konu/${OTHER}` });
     expect(text('topic-detail-last')).toBe('Henüz çalışılmadı');
-    expect(text('topic-detail-misses')).toBe('0 yanlış · 0 boş');
+    expect(screen.queryByTestId('topic-detail-session-count')).toBeNull();
+    expect(screen.queryByTestId('topic-detail-misses')).toBeNull();
     expect(screen.queryByTestId('topic-detail-next-review')).toBeNull();
   });
 

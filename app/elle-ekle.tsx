@@ -34,6 +34,7 @@ import { Button, Card, Chip, ChipRow, Field, Label, PeriodNav, ResponsiveRow, Ro
 import { formatDay, formatDuration, topicLabel } from '@/ui/format';
 import { usePalette } from '@/ui/theme';
 import { TopicPicker } from '@/ui/topic-picker';
+import { useSettling } from '@/ui/use-settling';
 
 const RECENT_LIMIT = 10;
 /** The second tap of a double tap on Ekle: the form is already empty and would show an error. */
@@ -76,6 +77,8 @@ export default function ManualEntryScreen() {
   // Each tap on Ekle reads its result out again, also when it is the same message.
   const [attempt, setAttempt] = useState(0);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  // A double tap on "Sil" must not answer the question that takes its place.
+  const settling = useSettling(confirmingId ?? '');
 
   const [showAll, setShowAll] = useState(false);
   // One more than shown tells whether there are older ones; -1 is SQLite's "no limit".
@@ -147,7 +150,7 @@ export default function ManualEntryScreen() {
   };
 
   return (
-    <Screen>
+    <Screen ignoreTouches={settling}>
       <Label variant="muted">{tr.manual.intro}</Label>
 
       <Card>
@@ -359,7 +362,7 @@ export default function ManualEntryScreen() {
             ) : (
               <Button
                 testID={`manual-delete-${s.id}`}
-                kind="secondary"
+                kind="dangerSoft"
                 title={tr.common.delete}
                 accessibilityLabel={deleteLabel}
                 onPress={() => setConfirmingId(s.id)}
