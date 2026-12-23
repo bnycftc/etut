@@ -280,7 +280,7 @@ function syncReminders(active: ActiveSession | null, data: SurfaceData | null): 
     now,
     prefs: data.prefs,
     active,
-    studiedToday: active !== null || data.savedTotal(istanbulDayKey(now)) > 0,
+    studiedToday: data.savedTotal(istanbulDayKey(now)) > 0,
     pendingExams: data.pendingExams,
   });
   return notifications.sync(planned, notificationText);

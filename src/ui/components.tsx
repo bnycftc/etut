@@ -142,6 +142,7 @@ export function Label({
   variant = 'body',
   style,
   testID,
+  accessibilityLabel,
   maxFontSizeMultiplier,
   live = false,
 }: {
@@ -149,6 +150,8 @@ export function Label({
   variant?: TextVariant;
   style?: TextStyle;
   testID?: string;
+  /** What a screen reader says when the text on screen is a short form ("<1 dk"). */
+  accessibilityLabel?: string;
   maxFontSizeMultiplier?: number;
   /**
    * A message that appears after an action (saved, an error): screen readers read it out when it
@@ -166,6 +169,7 @@ export function Label({
   return (
     <Text
       testID={testID}
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole={
         variant === 'largeTitle' || variant === 'title' || variant === 'heading' ? 'header' : undefined
       }
@@ -496,7 +500,7 @@ export function Chip({
       ]}>
       {/* On its own colour the dot takes the label colour, so the chip keeps its width. */}
       {color ? <Dot color={selected ? label : color} /> : null}
-      <Text style={{ color: label, fontSize: 15 }}>{title}</Text>
+      <Text style={{ color: label, fontSize: 15, flexShrink: 1 }}>{title}</Text>
       {badge !== undefined ? (
         <View style={[styles.badge, { backgroundColor: selected ? label : c.primary }]}>
           <Text style={{ color: selected ? fill : c.onPrimary, fontSize: 13, fontWeight: '700' }}>{badge}</Text>
@@ -873,6 +877,8 @@ const styles = StyleSheet.create({
   periodLabel: { flex: 1, textAlign: 'center' },
   periodLabelBody: { flex: 1, textAlign: 'center', fontWeight: '600' },
   chip: {
+    // A long topic name wraps inside the card instead of running out of it.
+    maxWidth: '100%',
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderRadius: 999,

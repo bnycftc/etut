@@ -1,20 +1,40 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { topicGroupsForSubject } from '@/domain/curriculum';
+import { topicMarkToRestore } from '@/domain/finish';
 import { subjectsFor } from '@/domain/subjects';
-import { reviewFirst, toggleStatus, topicProgress, type TopicStatus } from '@/domain/topics';
+import {
+  earlierUnmarked,
+  reviewFirst,
+  type TimedTopicStatus,
+  toggleStatus,
+  topicProgress,
+  type TopicStatus,
+} from '@/domain/topics';
 import { useAppState, useStored } from '@/state/app-state';
 import { loadLastSubject } from '@/storage/kv';
+import { loadReviewQueue } from '@/storage/review-queue';
 import { topicTotals } from '@/storage/sessions';
-import { loadTopicStatuses, setTopicStatus } from '@/storage/topics';
+import { loadTopicMark, loadTopicStatuses, setTopicStatus, setTopicStatuses } from '@/storage/topics';
 import { tr } from '@/strings';
 import { Button, Card, Chip, ChipRow, EmptyState, Label, ProgressBar, Row, Screen } from '@/ui/components';
 import { formatStudyTime } from '@/ui/format';
+import { Icon } from '@/ui/icon';
+import { ReviewCard } from '@/ui/review-card';
+import { usePalette } from '@/ui/theme';
+
+interface EarlierOffer {
+  subjectId: string;
+  topicId: string;
+  ids: string[];
+  applied: boolean;
+}
 
 /** Topic tracking: time per topic, "bitti / tekrar lazım" and progress per subject. */
 export default function TopicsScreen() {
+  const c = usePalette();
   const { profile, dataVersions, notifyDataChanged } = useAppState();
   const examType = profile?.examType ?? 'DIGER';
   const yksArea = profile?.yksArea ?? null;
@@ -25,6 +45,13 @@ export default function TopicsScreen() {
   const params = useLocalSearchParams<{ subject?: string }>();
   // "Tekrar lazım" filter: only the topics marked for review.
   const [reviewOnly, setReviewOnly] = useState(false);
+  // Quick marking mode: compact check rows in curriculum order.
+  const [quickMode, setQuickMode] = useState(false);
+  // While it is open: the mark a topic had before its first tap, and the one that tap set. The second
+  // tap puts the first one back, unless the mark was changed some other way in between.
+  const quickBefore = useRef<Record<string, { before: TimedTopicStatus | null; after: TopicStatus | null }>>({});
+  // Offer to mark earlier unmarked topics in the same paper group (and undo after).
+  const [earlierOffer, setEarlierOffer] = useState<EarlierOffer | null>(null);
   const [pickedSubject, setSubjectId] = useState<string | null>(() => {
     if (typeof params.subject === 'string' && subjects.includes(params.subject)) return params.subject;
     const last = loadLastSubject();
@@ -60,9 +87,74 @@ export default function TopicsScreen() {
     notifyDataChanged('topics');
   };
 
+  const toggleReviewOnly = () => {
+    const next = !reviewOnly;
+    setReviewOnly(next);
+    if (next) {
+      setQuickMode(false);
+      quickBefore.current = {};
+      setEarlierOffer(null);
+    }
+  };
+
+  const toggleQuickMode = () => {
+    const next = !quickMode;
+    setQuickMode(next);
+    quickBefore.current = {};
+    setEarlierOffer(null);
+    if (next) setReviewOnly(false);
+  };
+
+  const quickTap = (topicId: string, groupTopics: (typeof groups)[number]['topics']) => {
+    const current = data.statuses[topicId];
+    const first = quickBefore.current[topicId];
+    if (first !== undefined && first.after === (current ?? null)) {
+      delete quickBefore.current[topicId];
+      const restore = topicMarkToRestore(first.before, Date.now());
+      setTopicStatus(topicId, restore.status, restore.at);
+      notifyDataChanged('topics');
+      setEarlierOffer(null);
+      return;
+    }
+    const next = toggleStatus(current, 'done');
+    quickBefore.current[topicId] = { before: loadTopicMark(topicId), after: next };
+    mark(topicId, 'done');
+    if (next === 'done') {
+      const unmarked = earlierUnmarked(groupTopics, data.statuses, topicId);
+      // Topics missed in an exam wait for a review without a mark: "bitti" would end that.
+      const waiting = new Set(unmarked.length > 0 ? loadReviewQueue().map((item) => item.topicId) : []);
+      const ids = unmarked.filter((id) => !waiting.has(id));
+      setEarlierOffer(ids.length > 0 ? { subjectId, topicId, ids, applied: false } : null);
+    } else {
+      setEarlierOffer(null);
+    }
+  };
+
+  const applyEarlier = (offer: EarlierOffer) => {
+    const statuses = loadTopicStatuses();
+    const waiting = new Set(loadReviewQueue().map((item) => item.topicId));
+    const ids = offer.ids.filter((id) => statuses[id] === undefined && !waiting.has(id));
+    if (ids.length === 0) {
+      setEarlierOffer(null);
+      return;
+    }
+    setTopicStatuses(ids, 'done', Date.now());
+    notifyDataChanged('topics');
+    setEarlierOffer({ ...offer, ids, applied: true });
+  };
+
+  const undoEarlier = (offer: EarlierOffer) => {
+    // A mark set on the topic's own screen in between stays.
+    const statuses = loadTopicStatuses();
+    setTopicStatuses(offer.ids.filter((id) => statuses[id] === 'done'), null, Date.now());
+    notifyDataChanged('topics');
+    setEarlierOffer(null);
+  };
+
   return (
     <Screen testID="topics-screen">
       {firstUse ? <EmptyState testID="topics-empty" icon="topics" body={tr.empty.topicsBody} /> : null}
+      <ReviewCard />
       <Card>
         <Label variant="heading">{tr.topics.pickSubject}</Label>
         <ChipRow>
@@ -72,7 +164,10 @@ export default function TopicsScreen() {
               testID={`topics-subject-${id}`}
               title={tr.subject(id)}
               selected={id === subjectId}
-              onPress={() => setSubjectId(id)}
+              onPress={() => {
+                setSubjectId(id);
+                setEarlierOffer(null);
+              }}
             />
           ))}
         </ChipRow>
@@ -86,9 +181,17 @@ export default function TopicsScreen() {
             testID="topics-filter-review"
             title={tr.topicDetail.filterReview}
             selected={reviewOnly}
-            onPress={() => setReviewOnly((on) => !on)}
+            onPress={toggleReviewOnly}
+          />
+          <Chip
+            testID="topics-quick"
+            toggle
+            title={tr.topics.quickMark}
+            selected={quickMode}
+            onPress={toggleQuickMode}
           />
         </ChipRow>
+        {quickMode ? <Label variant="muted">{tr.topics.quickHint}</Label> : null}
         <Button
           testID="topics-open-report"
           kind="secondary"
@@ -106,7 +209,9 @@ export default function TopicsScreen() {
       {groups.map((g) => {
         const p = topicProgress(g.topics, data.statuses);
         // The filter reads the current marks: a topic unmarked here leaves the filtered list.
-        const shown = reviewFirst(g.topics, orderBy).filter((t) => !reviewOnly || data.statuses[t.id] === 'review');
+        const shown = quickMode
+          ? g.topics
+          : reviewFirst(g.topics, orderBy).filter((t) => !reviewOnly || data.statuses[t.id] === 'review');
         if (shown.length === 0) return null;
         return (
           <Card key={g.paper ?? 'all'}>
@@ -127,6 +232,74 @@ export default function TopicsScreen() {
             ) : null}
             {shown.map((t) => {
               const status = data.statuses[t.id];
+              if (quickMode) {
+                const offer =
+                  earlierOffer !== null && earlierOffer.subjectId === subjectId && earlierOffer.topicId === t.id
+                    ? earlierOffer
+                    : null;
+                return (
+                  <View key={t.id} style={{ gap: 6 }}>
+                    <Pressable
+                      testID={`topic-quick-${t.id}`}
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={
+                        status === 'review'
+                          ? tr.topics.markA11y(t.name, tr.topics.review, g.paper)
+                          : tr.topics.withPaper(t.name, g.paper)
+                      }
+                      accessibilityState={{ checked: status === 'done' }}
+                      onPress={() => quickTap(t.id, g.topics)}
+                      style={({ pressed }) => ({
+                        minHeight: 44,
+                        justifyContent: 'center',
+                        opacity: pressed ? 0.6 : 1,
+                      })}>
+                      <Row>
+                        <Label style={{ flex: 1 }}>{t.name}</Label>
+                        {status === 'review' ? <Label variant="small">{tr.topics.review}</Label> : null}
+                        {status === 'done' ? (
+                          <Icon name="saved" color={c.success} size={22} />
+                        ) : (
+                          <View
+                            accessible={false}
+                            importantForAccessibility="no"
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 11,
+                              borderWidth: 1.5,
+                              borderColor: c.controlBorder,
+                            }}
+                          />
+                        )}
+                      </Row>
+                    </Pressable>
+                    {offer !== null ? (
+                      offer.applied ? (
+                        <Row>
+                          <Label variant="muted" live style={{ flex: 1 }}>
+                            {tr.topics.earlierMarked(offer.ids.length)}
+                          </Label>
+                          <Button
+                            testID="topics-earlier-undo"
+                            kind="secondary"
+                            compact
+                            title={tr.topics.earlierUndo}
+                            onPress={() => undoEarlier(offer)}
+                          />
+                        </Row>
+                      ) : (
+                        <Button
+                          testID="topics-mark-earlier"
+                          kind="secondary"
+                          title={tr.topics.markEarlier(offer.ids.length)}
+                          onPress={() => applyEarlier(offer)}
+                        />
+                      )
+                    ) : null}
+                  </View>
+                );
+              }
               const ms = data.totals[t.id] ?? 0;
               return (
                 <View key={t.id} style={{ gap: 6, paddingVertical: 4 }}>

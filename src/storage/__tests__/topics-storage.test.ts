@@ -6,7 +6,7 @@
  * (same adapter as sessions-storage.test.ts).
  */
 
-import { loadTopicMark, loadTopicMarks, loadTopicStatuses, setTopicStatus } from '../topics';
+import { loadTopicMark, loadTopicMarks, loadTopicStatuses, setTopicStatus, setTopicStatuses } from '../topics';
 
 jest.mock('../db', () => {
   const { DatabaseSync } = require('node:sqlite');
@@ -20,6 +20,16 @@ jest.mock('../db', () => {
     getFirstSync: (sql: string, ...p: unknown[]) => db.prepare(sql).get(...args(p)) ?? null,
     runSync: (sql: string, ...p: unknown[]) => db.prepare(sql).run(...args(p)),
     execSync: (sql: string) => db.exec(sql),
+    withTransactionSync: (task: () => void) => {
+      db.exec('BEGIN');
+      try {
+        task();
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
   };
   return { getDb: () => adapter, rawExec: (sql: string) => db.exec(sql) };
 });
@@ -39,6 +49,19 @@ describe('topic marks', () => {
     expect(loadTopicMarks()).toEqual({ 'tyt.fizik.basinc': { status: 'done', updatedAt: 9 } });
     setTopicStatus('tyt.fizik.basinc', null, 11);
     expect(loadTopicMark('tyt.fizik.basinc')).toBeNull();
+  });
+
+  it('several topics are marked and cleared together; other marks stay', () => {
+    setTopicStatus('tyt.fizik.basinc', 'review', 7);
+    setTopicStatuses(['tyt.fizik.dalgalar', 'tyt.fizik.optik'], 'done', 9);
+    setTopicStatuses([], 'done', 9);
+    expect(loadTopicStatuses()).toEqual({
+      'tyt.fizik.basinc': 'review',
+      'tyt.fizik.dalgalar': 'done',
+      'tyt.fizik.optik': 'done',
+    });
+    setTopicStatuses(['tyt.fizik.dalgalar', 'tyt.fizik.optik'], null, 11);
+    expect(loadTopicStatuses()).toEqual({ 'tyt.fizik.basinc': 'review' });
   });
 
   it('an unknown stored status is no mark', () => {

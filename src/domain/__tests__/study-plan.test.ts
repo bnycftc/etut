@@ -120,6 +120,52 @@ describe('buildWeekPlan', () => {
     expect(firstNext).toBeGreaterThan(firstReview);
   });
 
+  describe('review dates', () => {
+    const topics = topicsForSubject('YKS', 'sayisal', 'matematik');
+    const [a, b, c] = topics.map((topic) => topic.id);
+    const everyDay: Availability = { 0: 300, 1: 300, 2: 300, 3: 300, 4: 300, 5: 300, 6: 300 };
+    const maths = (overrides: Partial<BuildWeekPlanInput>) =>
+      buildWeekPlan(planInput('YKS', 'sayisal', { availability: everyDay, topicMarks: { [a]: 'review', [b]: 'review' }, ...overrides }))
+        .blocks.filter((block) => block.subjectId === 'matematik');
+    const dayOf = (blocks: ReturnType<typeof maths>, topicId: string) =>
+      blocks.find((block) => block.topicId === topicId)?.day;
+
+    it('the topic due first comes first, whatever its place in the curriculum', () => {
+      const blocks = maths({ reviewDue: { [a]: addDays(WEEK_START, -1), [b]: addDays(WEEK_START, -5) } });
+      expect(blocks.slice(0, 2).map((block) => block.topicId)).toEqual([b, a]);
+    });
+
+    it('a topic waits for its due day; new topics fill the days before', () => {
+      const blocks = maths({ reviewDue: { [a]: addDays(WEEK_START, 3), [b]: addDays(WEEK_START, 30) } });
+      expect(blocks[0].topicId).toBe(c);
+      expect(dayOf(blocks, a)).toBeGreaterThanOrEqual(3);
+      expect(dayOf(blocks, b)).toBeUndefined();
+    });
+
+    it('a topic studied this week comes back only when it is due again', () => {
+      const studied = { today: addDays(WEEK_START, 1), studiedTopics: new Set([a, b]), topicMarks: { [a]: 'review' as const, [b]: 'done' as const } };
+      const later = maths({ ...studied, reviewDue: { [a]: addDays(WEEK_START, 4) } }).filter((block) => block.day >= 1);
+      expect(dayOf(later, a)).toBeGreaterThanOrEqual(4);
+      expect(dayOf(later, b)).toBeUndefined();
+    });
+
+    it('with nothing else left, an early review is better than no topic', () => {
+      const marks = Object.fromEntries(topics.map((topic) => [topic.id, 'done' as const]));
+      const blocks = maths({ topicMarks: { ...marks, [a]: 'review' }, reviewDue: { [a]: addDays(WEEK_START, 30) } });
+      expect(blocks[0].topicId).toBe(a);
+    });
+
+    it('the days before today keep the dates Monday saw', () => {
+      const monday = maths({ reviewDue: { [a]: WEEK_START } });
+      const later = maths({
+        today: addDays(WEEK_START, 3),
+        reviewDue: { [a]: addDays(WEEK_START, 20) },
+        mondayReviewDue: { [a]: WEEK_START },
+      });
+      expect(later.filter((block) => block.day < 3)).toEqual(monday.filter((block) => block.day < 3));
+    });
+  });
+
   it('counts the exam from today with the home screen rule, not from Monday', () => {
     const at = (today: string) =>
       buildWeekPlan(planInput('YKS', 'sayisal', { examDay: '2027-06-19', examDays: 2, weekStart: '2027-06-14', today }));

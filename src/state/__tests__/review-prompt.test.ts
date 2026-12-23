@@ -66,10 +66,10 @@ it('records the time, then asks once; the next moment within 120 days asks nothi
   expect(mockReview.requests).toBe(1);
 });
 
-it('asks nothing for an under-15 profile, during a session or before the 3rd exam', async () => {
+it('asks nothing for an under-15 profile, during a session or before the 2nd exam', async () => {
   await askForReviewIfDue(UNDER_15, false, THIRD_EXAM);
   await askForReviewIfDue(ADULT, true, THIRD_EXAM);
-  await askForReviewIfDue(ADULT, false, () => ({ kind: 'exam_saved', examCount: 2 }));
+  await askForReviewIfDue(ADULT, false, () => ({ kind: 'exam_saved', examCount: 1 }));
   expect(mockReview).toMatchObject({ askedAt: null, requests: 0 });
 });
 

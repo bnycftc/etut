@@ -65,6 +65,10 @@ export type BuildWeekPlanInput = {
   studiedThisWeekBySubject: Record<string, number>;
   /** Topics studied this week before `today`: not suggested again this week. */
   studiedTopics?: ReadonlySet<string>;
+  /** Due day key per review/missed topic, built without today's study. */
+  reviewDue?: Readonly<Record<string, string>>;
+  /** The due days as Monday saw them, for the days before `today`; missing = `reviewDue`. */
+  mondayReviewDue?: Readonly<Record<string, string>>;
 };
 
 /** Minimum for an exam-day block and for blocks on days with at least this much time. */
@@ -119,15 +123,31 @@ function splitDay(totalMinutes: number): number[] {
   return Array.from({ length: count }, (_, i) => base + (i < remainder ? 1 : 0));
 }
 
+const NOT_DUE = Symbol('not-due');
+
 interface TopicCandidate {
   topicId: string;
   reason: 'review' | 'missed' | 'next';
+  /** Day key it is due, `NOT_DUE` when all reviews are done, or `null` when always eligible. */
+  dueOn: string | typeof NOT_DUE | null;
+}
+
+function ownDue(reviewDue: Readonly<Record<string, string>>, topicId: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(reviewDue, topicId) ? reviewDue[topicId] : undefined;
+}
+
+function compareDue(a: TopicCandidate, b: TopicCandidate): number {
+  if (a.dueOn === b.dueOn) return 0;
+  if (a.dueOn === NOT_DUE || a.dueOn === null) return 1;
+  if (b.dueOn === NOT_DUE || b.dueOn === null) return -1;
+  return a.dueOn < b.dueOn ? -1 : 1;
 }
 
 /**
- * Topics of one subject in the order the plan should pick them. Review-marked topics always come
- * first. In the learning phase the next unseen topic wins over a missed one; in the mixed and
- * review phases missed topics come before new ones. Topics are never repeated within a week.
+ * Topics of one subject in preference order. Review-marked topics come first (earliest due first
+ * when `reviewDue` is given, not-due last). In the learning phase the next unseen topic wins over
+ * a missed one; in the mixed and review phases missed topics come before new ones. Topics studied
+ * earlier in the week are left out unless `reviewDue` schedules them for a later review.
  */
 function topicCandidates(
   examType: ExamType,
@@ -137,9 +157,14 @@ function topicCandidates(
   missedTopics: Array<{ topicId: string; count: number }>,
   phase: PlanPhase,
   studiedTopics: ReadonlySet<string> | undefined,
+  reviewDue: Readonly<Record<string, string>> | undefined,
 ): TopicCandidate[] {
+  const dueFor = (topicId: string): string | typeof NOT_DUE | null =>
+    reviewDue === undefined ? null : (ownDue(reviewDue, topicId) ?? NOT_DUE);
   const topics = topicsForSubject(examType, yksArea, subjectId).filter(
-    (t) => findTopic(t.id) !== undefined && studiedTopics?.has(t.id) !== true,
+    (t) =>
+      findTopic(t.id) !== undefined &&
+      (studiedTopics?.has(t.id) !== true || (reviewDue !== undefined && ownDue(reviewDue, t.id) !== undefined)),
   );
   const byId = new Map(topics.map((t) => [t.id, t]));
   const taken = new Set<string>();
@@ -160,9 +185,18 @@ function topicCandidates(
 
   const next = topics.filter((t) => topicMarks[t.id] !== 'done' && !taken.has(t.id));
 
-  const withReview: TopicCandidate[] = review.map((t) => ({ topicId: t.id, reason: 'review' }));
-  const withMissed: TopicCandidate[] = missed.map((t) => ({ topicId: t.id, reason: 'missed' }));
-  const withNext: TopicCandidate[] = next.map((t) => ({ topicId: t.id, reason: 'next' }));
+  const withReview: TopicCandidate[] = review.map((t) => ({
+    topicId: t.id,
+    reason: 'review',
+    dueOn: dueFor(t.id),
+  }));
+  if (reviewDue !== undefined) withReview.sort(compareDue);
+  const withMissed: TopicCandidate[] = missed.map((t) => ({
+    topicId: t.id,
+    reason: 'missed',
+    dueOn: dueFor(t.id),
+  }));
+  const withNext: TopicCandidate[] = next.map((t) => ({ topicId: t.id, reason: 'next', dueOn: null }));
   return phase === 'learn'
     ? [...withReview, ...withNext, ...withMissed]
     : [...withReview, ...withMissed, ...withNext];
@@ -176,8 +210,10 @@ function topicCandidates(
  * with a target replaces its question-based weight with that target.
  *
  * The days before `today` are the plan as Monday showed it. From `today` on, each subject is owed its
- * weekly share minus what was really studied, and its topics start over without the studied ones: a
- * student who follows the plan sees it unchanged, and missed or newly marked topics come back.
+ * weekly share minus what was really studied, and its topics start over without the studied ones
+ * unless `reviewDue` schedules them again: a student who follows the plan sees it unchanged, and
+ * missed, newly marked or due review topics come back. When `reviewDue` is given, review and missed
+ * topics wait for their due day unless no eligible topic is left.
  */
 export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
   const { examType, yksArea, examDay, weekStart, today, availability, topicMarks, missedTopics } = input;
@@ -262,16 +298,25 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
   const candidates = new Map<string, TopicCandidate[]>();
   if (useTopics) {
     for (const id of active) {
-      candidates.set(id, topicCandidates(examType, yksArea, id, topicMarks, missedTopics, phase, input.studiedTopics));
+      candidates.set(
+        id,
+        topicCandidates(examType, yksArea, id, topicMarks, missedTopics, phase, input.studiedTopics, input.reviewDue),
+      );
     }
   }
-  const cursors = new Map<string, number>();
-  const takeTopic = (subjectId: string): TopicCandidate | null => {
-    const list = candidates.get(subjectId) ?? [];
-    const index = cursors.get(subjectId) ?? 0;
-    if (index >= list.length) return null;
-    cursors.set(subjectId, index + 1);
-    return list[index];
+  const taken = new Set<string>();
+  const takeTopic = (subjectId: string, day: Weekday): TopicCandidate | null => {
+    const list = candidates.get(subjectId);
+    if (list === undefined || list.length === 0) return null;
+    const date = addDays(weekStart, day);
+    const eligible = list.find(
+      (c) => !taken.has(c.topicId) && (c.dueOn === null || (c.dueOn !== NOT_DUE && c.dueOn <= date)),
+    );
+    const picked =
+      eligible ?? list.find((c) => !taken.has(c.topicId) && input.studiedTopics?.has(c.topicId) !== true);
+    if (picked === undefined) return null;
+    taken.add(picked.topicId);
+    return picked;
   };
 
   const fallbackReason = (subjectId: string): PlanBlock['reason'] => {
@@ -287,6 +332,7 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
           ...input,
           today: weekStart,
           topicMarks: input.mondayTopicMarks ?? topicMarks,
+          reviewDue: input.mondayReviewDue ?? input.reviewDue,
           studiedThisWeekBySubject: {},
           studiedTopics: undefined,
         }).blocks.filter((block) => block.day < todayIndex);
@@ -319,7 +365,7 @@ export function buildWeekPlan(input: BuildWeekPlanInput): WeekPlan {
 
     for (const minutes of splitDay(dayMinutes)) {
       const subjectId = pickSubject();
-      const topic = useTopics ? takeTopic(subjectId) : null;
+      const topic = useTopics ? takeTopic(subjectId, day) : null;
       blocks.push({
         day,
         subjectId,

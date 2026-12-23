@@ -8,10 +8,12 @@ import { StyleSheet, View } from 'react-native';
 
 import { monthView } from '../../domain/month-calendar';
 import type { StudyCard } from '../../domain/share-card';
+import { tr } from '../../strings';
 import { BarChart, EmptyState } from '../components';
+import { formatDay, formatDuration } from '../format';
 import { MonthCalendar } from '../month-calendar';
 import { NetChart } from '../net-chart';
-import { StudyCardView, totalParts } from '../study-card';
+import { studyCardLabel, StudyCardView, totalParts } from '../study-card';
 import { subjectColor } from '../subject-colors';
 import { DARK, LIGHT } from '../theme';
 
@@ -178,6 +180,18 @@ describe('share card', () => {
     expect(style('share-card-bar-matematik').backgroundColor).toBe(subjectColor('matematik', p));
     expect(style('share-card-bar-rest').backgroundColor).toBe(p.textMuted);
     expect(screen.getByTestId('share-card-goal-ring', HIDDEN)).toBeTruthy();
+  });
+
+  it('includes the visible range, subject rows, goal and streak in the spoken share card', () => {
+    const weekly = card({ period: 'week', from: '2026-10-05', goalPercent: null, goalDays: 2, activeDays: 3 });
+    const label = studyCardLabel(weekly);
+    expect(label).toContain(tr.weekly.range(formatDay(weekly.from), formatDay(weekly.to)));
+    expect(label).toContain(formatDuration(weekly.totalMs));
+    expect(label).toContain(tr.subject('matematik') + ', ' + formatDuration(90 * 60_000) + ' · %60');
+    expect(label).toContain(tr.share.otherSubjects + ', ' + formatDuration(60 * 60_000) + ' · %40');
+    expect(label).toContain(tr.share.goalWeek(2));
+    expect(label).toContain(tr.share.streak(3));
+    expect(studyCardLabel(card())).toContain(tr.share.goalDay(100));
   });
 
   it('has no ring without a goal, and only study numbers on it (K-09)', () => {

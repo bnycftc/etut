@@ -93,6 +93,8 @@ export default function SettingsScreen() {
   const [demoFailed, setDemoFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
+  // The data on this device could not be deleted (storage error).
+  const [wipeFailed, setWipeFailed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [backupNote, setBackupNote] = useState<BackupNote | null>(null);
@@ -160,12 +162,27 @@ export default function SettingsScreen() {
   // The e-mail of Hakkında → İletişim (same address and subject), without the extra step.
   const feedbackMail = useContactMail();
 
+  // Deletes the data on this device. If that fails it says so; the dialog (web) stays open.
+  const wipeDevice = () => {
+    setDeleteError(false);
+    setWipeFailed(false);
+    try {
+      resetAll();
+    } catch {
+      if (SYSTEM_ALERT) Alert.alert(deleteAllTitle, tr.settings.deleteAllFailed, [{ text: tr.common.ok }]);
+      else setWipeFailed(true);
+      return;
+    }
+    setConfirming(false);
+  };
+
   // With the group module, "delete all" removes the server account first; if that fails nothing is
   // deleted, so the student can retry instead of losing the way to delete the server data.
   // An account that is already gone (deleted elsewhere, purged after inactivity, no session left
   // on this device) has nothing left to delete there and must not block the local wipe.
   const deleteAll = async () => {
     setDeleteError(false);
+    setWipeFailed(false);
     // Demo mode deletes the example data only: the group account stays (app-state `resetAll`).
     if (!demo && GROUPS_ENABLED && (loadGroupsAccount() || loadParentAccount())) {
       setDeleting(true);
@@ -182,8 +199,7 @@ export default function SettingsScreen() {
         setDeleting(false);
       }
     }
-    setConfirming(false);
-    resetAll();
+    wipeDevice();
   };
 
   // "Önce yedek al": the export of the Yedek screen. Nothing is deleted and the question comes
@@ -239,7 +255,7 @@ export default function SettingsScreen() {
     Alert.alert(tr.settings.deleteAll, tr.settings.deleteAllServerFailed, [
       { text: tr.common.cancel, style: 'cancel' },
       { text: tr.settings.deleteAllYes, onPress: () => void deleteAll() },
-      { text: tr.settings.deleteAllLocalOnly, style: 'destructive', onPress: () => resetAll() },
+      { text: tr.settings.deleteAllLocalOnly, style: 'destructive', onPress: wipeDevice },
     ]);
   };
   // The dialog is drawn under the status bar and the home indicator.
@@ -525,6 +541,7 @@ export default function SettingsScreen() {
                 return;
               }
               setBackupNote(null);
+              setWipeFailed(false);
               setConfirming(true);
             }}
           />
@@ -587,13 +604,14 @@ export default function SettingsScreen() {
                     testID="settings-delete-local-only"
                     title={tr.settings.deleteAllLocalOnly}
                     disabled={deleting}
-                    onPress={() => {
-                      setConfirming(false);
-                      setDeleteError(false);
-                      resetAll();
-                    }}
+                    onPress={wipeDevice}
                   />
                 </>
+              ) : null}
+              {wipeFailed ? (
+                <Label testID="settings-delete-all-failed" variant="small" live style={{ color: c.danger }}>
+                  {tr.settings.deleteAllFailed}
+                </Label>
               ) : null}
             </ScrollView>
             {/* Vazgeç first: if anything is ever cut off, it is not the way out. */}

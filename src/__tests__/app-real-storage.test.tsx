@@ -27,6 +27,7 @@ import { enterDemo, exitDemo, isDemo } from '../storage/demo';
 import * as kv from '../storage/kv';
 import { getExamMarks, getMockExam, listMockExams, saveExamAnalysis, saveMockExam } from '../storage/mock-exams';
 import { allSessions, saveSession } from '../storage/sessions';
+import { wipeAllData } from '../storage/wipe';
 import type { TimerActivityProps, TodayWidgetProps } from '../system/surface-props';
 
 jest.mock('expo-sqlite', () => {
@@ -293,6 +294,41 @@ async function settle() {
     for (let i = 0; i < 5; i++) await Promise.resolve();
   });
 }
+
+/** Where the process dies: before the rows are committed (SQLite rolls them back) or right after. */
+type KilledAt = 'before the commit' | 'after the commit';
+/**
+ * Runs `action` as if the app were killed in its database transaction: what the code does after
+ * that point is undone in every kv-store file. Returns the main kv-store as it was at that moment.
+ */
+function killInTransaction(when: KilledAt, action: () => void): Map<string, string> {
+  const db = getDb();
+  const transaction = db.withTransactionSync.bind(db);
+  let files: Map<string, Map<string, string>> | undefined;
+  const die = () => {
+    files = new Map([...mockKvFiles].map(([name, rows]) => [name, new Map(rows)]));
+    throw new Error('killed');
+  };
+  const spy = jest.spyOn(db, 'withTransactionSync').mockImplementation((task) => {
+    transaction(() => {
+      task();
+      if (when === 'before the commit') die();
+    });
+    die();
+  });
+  try {
+    action();
+  } finally {
+    spy.mockRestore();
+  }
+  if (files === undefined) throw new Error('no transaction');
+  for (const [name, rows] of mockKvFiles) {
+    rows.clear();
+    for (const [key, value] of files.get(name) ?? []) rows.set(key, value);
+  }
+  return files.get('ExpoSQLiteStorage')!;
+}
+
 const start = () => fireEvent.press(screen.getByTestId('timer-start'));
 const finish = () => fireEvent.press(screen.getByTestId('timer-finish'));
 
@@ -339,6 +375,34 @@ describe('"Tüm verileri sil" on the real storage', () => {
     expect(mockSurfaces.liveActivities).toEqual([]);
     expect(mockSurfaces.widget).toHaveLength(1);
     expect(mockSurfaces.widget[0].props).toMatchObject({ total: '0 dk', goalLine: null, streakLine: null, countingFrom: null });
+  });
+});
+
+describe('"Tüm verileri sil" cut off by the app being killed', () => {
+  it.each<KilledAt>(['before the commit', 'after the commit'])('killed %s: the next start finishes it', (when) => {
+    saveSession(
+      {
+        id: 'old',
+        subjectId: 'kimya',
+        topicId: null,
+        startedAt: T0 - 2 * HOUR,
+        endedAt: T0 - HOUR,
+        pauses: [],
+        durationMs: HOUR,
+        source: 'timer',
+      },
+      T0,
+    );
+    const kvThen = killInTransaction(when, () => expect(wipeAllData).toThrow('killed'));
+    expect(kvThen.get('etut.wipePending.v1')).toBe('1');
+    expect(count('sessions')).toBe(when === 'before the commit' ? 1 : 0);
+    expect(kv.loadProfile()).toEqual(ADULT);
+
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('onboarding-screen')).toBeTruthy();
+    expect(count('sessions')).toBe(0);
+    expect(kv.loadProfile()).toBeNull();
+    expect(mainKv().has('etut.wipePending.v1')).toBe(false);
   });
 });
 
@@ -646,6 +710,53 @@ describe('backup screen on the real storage', () => {
     );
   });
 
+  it('"Değiştir" with an older file keeps the settings it does not have; "Geri al" clears the ones not set before', async () => {
+    const reminders = { ...kv.loadReminderPrefs(), daily: { enabled: true, hour: 17, minute: 30 } };
+    kv.storeKeepAwake(true);
+    kv.storeReminderPrefs(reminders);
+    kv.storeRemindersConfirmed();
+    mockSurfaces.pickText = backup();
+    renderRouter(APP_DIR, { initialUrl: '/yedek' });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('backup-import'));
+    });
+    fireEvent.press(screen.getByTestId('backup-mode-replace'));
+    fireEvent.press(screen.getByTestId('backup-confirm'));
+    fireEvent.press(screen.getByTestId('backup-replace-yes'));
+    expect(allSessions().map((s) => s.id)).toEqual(['x']);
+    expect(kv.loadStoredKeepAwake()).toBe(true);
+    expect(kv.loadStoredAwayRule()).toBeUndefined();
+    expect(kv.loadStoredReminderPrefs()).toEqual(reminders);
+    expect(kv.loadRemindersConfirmed()).toBe(true);
+
+    kv.storeAwayRule('ask');
+    fireEvent.press(screen.getByTestId('backup-undo'));
+    fireEvent.press(screen.getByTestId('backup-undo-yes'));
+    expect(kv.loadStoredKeepAwake()).toBe(true);
+    expect(kv.loadStoredAwayRule()).toBeUndefined();
+  });
+
+  it.each([
+    ['no mark', {}],
+    ['a mark that is not `true`', { allSettings: 1 }],
+  ])('"Geri al" with a copy made by 0.5.x (%s) keeps the settings that version did not back up', (_, mark) => {
+    const reminders = { ...kv.loadReminderPrefs(), daily: { enabled: true, hour: 17, minute: 30 } };
+    saveSession(session('a'), T0);
+    kv.storeKeepAwake(true);
+    kv.storeAwayRule('ask');
+    kv.storeReminderPrefs(reminders);
+    kv.storeRemindersConfirmed();
+    mainKv().set('etut.replaceUndo.v1', JSON.stringify({ createdAt: T0, text: backup(), ...mark }));
+    renderRouter(APP_DIR, { initialUrl: '/yedek' });
+    fireEvent.press(screen.getByTestId('backup-undo'));
+    fireEvent.press(screen.getByTestId('backup-undo-yes'));
+    expect(allSessions()).toEqual([session('x')]);
+    expect(kv.loadStoredKeepAwake()).toBe(true);
+    expect(kv.loadStoredAwayRule()).toBe('ask');
+    expect(kv.loadStoredReminderPrefs()).toEqual(reminders);
+    expect(kv.loadRemindersConfirmed()).toBe(true);
+  });
+
   it('a second "Değiştir" within the window keeps the copy from before the first one', async () => {
     saveSession(session('a'), T0);
     mockSurfaces.pickText = backup();
@@ -772,6 +883,24 @@ describe('backup screen on the real storage', () => {
       expect(stored()).toEqual(BEFORE);
     });
 
+    it.each<[ImportMode, KilledAt]>([
+      ['merge', 'before the commit'],
+      ['merge', 'after the commit'],
+      ['replace', 'before the commit'],
+      ['replace', 'after the commit'],
+    ])('"%s", the app killed %s: the next start puts everything back', async (mode, when) => {
+      const confirm = await restoreOnScreen(mode);
+      killInTransaction(when, confirm);
+      screen.unmount();
+      // Half done: the new profile and age record are already there.
+      expect(stored()).toMatchObject({ profile: { birthYear: 2012 }, declared: 2012 });
+      expect(stored().sessions.includes('x')).toBe(when === 'after the commit');
+
+      renderRouter(APP_DIR, { initialUrl: '/' });
+      expect(stored()).toEqual(BEFORE);
+      expect(mainKv().has('etut.restorePending.v1')).toBe(false);
+    });
+
     it.each<[ImportMode, string[], string]>([
       ['merge', ['a', 'x'], 'sayisal'],
       ['replace', ['x'], 'sozel'],
@@ -844,7 +973,7 @@ describe('backup screen on the real storage', () => {
 
     it.each([
       ['no copy', null],
-      ['a copy past its day', { createdAt: T0 - 25 * HOUR, text: 'old' }],
+      ['a copy past its day', { createdAt: T0 - 25 * HOUR, text: 'old', allSettings: true as const }],
       ['a copy that can still be undone', { createdAt: T0 - HOUR, text: 'old' }],
     ])('a failed "Değiştir" leaves the "Geri al" copy as it was: %s', (_, undo) => {
       const state = renderAppState();

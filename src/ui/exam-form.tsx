@@ -2,6 +2,7 @@ import { router, Stack, useNavigation } from 'expo-router';
 import { type NavigationAction, usePreventRemove } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Keyboard,
   Platform,
   ScrollView,
@@ -11,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { entryComplete } from '../domain/count-entry';
 import { addDays, type DayKey, istanbulDayKey } from '../domain/istanbul-day';
 import {
   EXAM_SECTIONS,
@@ -73,6 +75,31 @@ function useKeyboardHeight(): number {
   return height;
 }
 
+/** Whether a screen reader is running; auto-advance stays off so focus does not jump away. */
+function useScreenReaderEnabled(): boolean {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    // react-native-web always answers true.
+    if (Platform.OS === 'web') return;
+    let active = true;
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', (on) => {
+      active = false;
+      setEnabled(on);
+    });
+    AccessibilityInfo.isScreenReaderEnabled().then(
+      (on) => {
+        if (active) setEnabled(on);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, []);
+  return enabled;
+}
+
 /** Empty input counts as 0; anything else must be a whole number. */
 function parseCount(text: string): number {
   const trimmed = text.trim();
@@ -105,6 +132,17 @@ function hasUnsavedInput(values: ExamFormValues, initial: ExamFormInitial | unde
   );
 }
 
+/** Whether a paper has a count above 0 that is not just the saved one. */
+function hasTypedCounts(entries: Record<string, Entry> | undefined, saved: readonly SectionScore[]): boolean {
+  const before = entriesOf(saved);
+  return Object.entries(entries ?? {}).some(([sectionId, entry]) =>
+    (['correct', 'wrong'] as const).some((field) => {
+      const count = parseCount(entry[field]);
+      return count > 0 && count !== parseCount(before[sectionId]?.[field] ?? '');
+    }),
+  );
+}
+
 /**
  * Mock exam form, for a new exam and for correcting a saved one. Number pad with
  * "‹ Önceki / Sonraki › / Bitti" above it on iOS (the pad has no return key) and a "next" return
@@ -130,9 +168,11 @@ export function ExamForm({
     initial?.bransSectionId ?? EXAM_SECTIONS[initial?.kind ?? kinds[0]][0].id,
   );
   const [day, setDay] = useState<DayKey>(() => initial?.takenOn ?? istanbulDayKey(Date.now()));
-  const [entries, setEntries] = useState<Record<string, Entry>>(() =>
-    initial ? entriesOf(initial.scores) : {},
+  // Counts per paper: a tap on another paper keeps them, only the shown paper is saved.
+  const [entriesByKind, setEntriesByKind] = useState<Partial<Record<ExamKind, Record<string, Entry>>>>(() =>
+    initial ? { [initial.kind]: entriesOf(initial.scores) } : {},
   );
+  const entries = entriesByKind[kind] ?? {};
   const [showErrors, setShowErrors] = useState(false);
   // Each refused Kaydet reads "fix the fields" out again.
   const [saveAttempt, setSaveAttempt] = useState(0);
@@ -147,6 +187,7 @@ export function ExamForm({
   const navigation = useNavigation();
   const inputs = useRef<Record<string, TextInput | null>>({});
   const keyboardHeight = useKeyboardHeight();
+  const screenReader = useScreenReaderEnabled();
   const [focused, setFocused] = useState<number | null>(null);
 
   // A render clock, not Date.now() (the React Compiler would compute it once per mount).
@@ -171,7 +212,11 @@ export function ExamForm({
     takenOn: day,
     scores,
   };
-  const unsaved = hasUnsavedInput(values, initial);
+  // Papers not on screen with typed counts: "Kaydet" does not save them.
+  const otherKinds = kinds.filter(
+    (k) => k !== kind && hasTypedCounts(entriesByKind[k], k === initial?.kind ? initial.scores : []),
+  );
+  const unsaved = hasUnsavedInput(values, initial) || otherKinds.length > 0;
 
   // iOS: while it holds, pulling the sheet down is stopped natively and lands here instead.
   usePreventRemove(unsaved, ({ data }) => {
@@ -190,14 +235,16 @@ export function ExamForm({
     if (k === kind) return;
     setKind(k);
     setBransId(EXAM_SECTIONS[k][0].id);
-    setEntries({});
     setShowErrors(false);
   };
 
   const setEntry = (sectionId: string, field: Field, value: string) => {
-    setEntries((prev) => ({
+    setEntriesByKind((prev) => ({
       ...prev,
-      [sectionId]: { ...(prev[sectionId] ?? { correct: '', wrong: '' }), [field]: value },
+      [kind]: {
+        ...prev[kind],
+        [sectionId]: { ...(prev[kind]?.[sectionId] ?? { correct: '', wrong: '' }), [field]: value },
+      },
     }));
   };
 
@@ -267,6 +314,11 @@ export function ExamForm({
               />
             ))}
           </ChipRow>
+          {otherKinds.length > 0 ? (
+            <Label variant="small" testID="exam-form-other-kinds">
+              {tr.exams.onlyShownSaved(tr.examKind(kind), otherKinds.map((k) => tr.examKind(k)).join(', '))}
+            </Label>
+          ) : null}
           <Row wrap>
             <Label variant="small" testID="exam-net-rule" style={{ flexShrink: 1 }}>
               {tr.exams.netRule(wrongsPerCorrect(kind))}
@@ -356,6 +408,7 @@ export function ExamForm({
                     const index = fields.indexOf(key);
                     const last = index === fields.length - 1;
                     const label = field === 'correct' ? tr.exams.correct : tr.exams.wrong;
+                    const value = entries[s.id]?.[field] ?? '';
                     return (
                       <CountInput
                         key={field}
@@ -365,8 +418,11 @@ export function ExamForm({
                         }}
                         label={label}
                         a11yLabel={tr.exams.countLabel(tr.subject(s.id), label)}
-                        value={entries[s.id]?.[field] ?? ''}
-                        onChange={(v) => setEntry(s.id, field, v)}
+                        value={value}
+                        onChange={(v) => {
+                          setEntry(s.id, field, v);
+                          if (!screenReader && !last && entryComplete(value, v, s.questions)) focusField(index + 1);
+                        }}
                         last={last}
                         onFocus={() => setFocused(index)}
                         onSubmit={() => focusField(index + 1)}

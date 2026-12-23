@@ -59,6 +59,18 @@ jest.mock('../kv', () => {
     clearLastSubject: () => store.delete('last'),
     loadNetTargets: () => ({ ...((store.get('targets') as Record<string, number> | undefined) ?? {}) }),
     storeNetTargets: (t: Record<string, number>) => store.set('targets', { ...t }),
+    loadStoredAwayRule: () => store.get('awayRule'),
+    loadStoredKeepAwake: () => store.get('keepAwake'),
+    loadStoredReminderPrefs: () => store.get('reminderPrefs'),
+    loadRemindersConfirmed: () => store.get('remindersConfirmed') === true,
+    restoreTimerSafety: (keepAwake: boolean | undefined, awayRule: string | undefined) => {
+      store.set('keepAwake', keepAwake);
+      store.set('awayRule', awayRule);
+    },
+    restoreReminders: (prefs: unknown, confirmed: boolean) => {
+      store.set('reminderPrefs', prefs);
+      store.set('remindersConfirmed', confirmed);
+    },
     loadStoredPomodoroConfig: () => store.get('pomodoro') ?? null,
     loadStoredTimerMode: () => store.get('mode') ?? null,
     restoreTimerSettings: (mode: string | null, pomodoro: unknown) => {

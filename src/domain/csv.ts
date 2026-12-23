@@ -78,7 +78,7 @@ export function sessionRows(sessions: readonly CompletedSession[], labels: CsvLa
 
 /**
  * One row per exam section. Columns: day, paper, type, section, questions, correct, wrong,
- * blank, net, exam total net, analysis done. Nets are rounded to two decimals as in the app (LGS
+ * blank, net, exam total net, analysis done, exam id. Nets are rounded to two decimals as in the app (LGS
  * nets are thirds); the total is rounded from the unrounded sum, so it matches the app's total.
  */
 export function examRows(exams: readonly BackupExam[], labels: CsvLabels): CsvValue[][] {
@@ -98,6 +98,7 @@ export function examRows(exams: readonly BackupExam[], labels: CsvLabels): CsvVa
         roundNet(net(s.correct, s.wrong, e.kind)),
         total,
         labels.yesNo(e.analysisDoneAt !== null),
+        e.id,
       ]);
     });
 }

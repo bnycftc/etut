@@ -102,6 +102,12 @@ tags:
 - inputText: "3"
 - tapOn:
     id: exam-keyboard-done
+# A full field moves on to the next one, which can scroll this lesson up.
+- scrollUntilVisible:
+    element:
+      id: exam-net-turkce
+    direction: UP
+    timeout: 20000
 - assertVisible:
     id: exam-net-turkce
     text: "14"
@@ -130,6 +136,11 @@ tags:
 - inputText: "6"
 - tapOn:
     id: exam-keyboard-done
+- scrollUntilVisible:
+    element:
+      id: exam-net-matematik
+    direction: UP
+    timeout: 20000
 - assertVisible:
     id: exam-net-matematik
     text: "10"
@@ -184,6 +195,11 @@ tags:
 - inputText: "0"
 - tapOn:
     id: exam-keyboard-done
+- scrollUntilVisible:
+    element:
+      id: exam-net-matematik
+    direction: UP
+    timeout: 20000
 - assertVisible:
     id: exam-net-matematik
     text: "12"

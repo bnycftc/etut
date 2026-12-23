@@ -31,11 +31,12 @@
  */
 
 import { type TopicMark, validateSectionMarks } from './exam-analysis';
-import { addDays, type DayKey } from './istanbul-day';
+import { calendarDayAt, type DayKey, isCalendarDay } from './istanbul-day';
 import { EXAM_KINDS, EXAM_SECTIONS, type ExamKind, type ExamScope, type SectionScore, validateScore, type YksArea } from './net';
 import { isPomodoroConfig, normalizePomodoroConfig, type PomodoroConfig } from './pomodoro';
 import { birthYearOptions, EXAM_TYPES, type ExamType, isSoloOnly, type Profile, YKS_AREAS } from './profile';
 import { MAX_SESSION_QUESTIONS } from './questions';
+import { DAILY_MINUTE_STEP, LONG_SESSION_HOURS, type ReminderPrefs } from './reminders';
 import { clampGoalMinutes, type GoalChange } from './streak';
 import type { Availability, Weekday } from './study-plan';
 import {
@@ -44,7 +45,7 @@ import {
   SUBJECT_TARGET_STEP_MIN,
   type SubjectTargets,
 } from './subject-targets';
-import type { ClosedPause, CompletedSession, PauseKind } from './timer';
+import { type AwayRule, type ClosedPause, type CompletedSession, intervalsTotal, type PauseKind, workIntervals } from './timer';
 import { isTopicStatus, type TopicStatus } from './topics';
 
 export const BACKUP_FORMAT = 'etut-yedek';
@@ -66,7 +67,7 @@ const MIN_TIME = Date.UTC(2016, 0, 1);
 const MAX_TIME = Date.UTC(2100, 0, 1);
 /** A paused timer left for weeks is a real session; one longer than a year is a clock jump. */
 const MAX_SESSION_SPAN_MS = 366 * 24 * 3_600_000;
-/** Largest instant a JS `Date` can hold; `exportedAt` is only shown as a date. */
+/** Largest instant a JS `Date` can hold. */
 const MAX_DATE_MS = 8.64e15;
 
 export type TimerModeSetting = 'stopwatch' | 'pomodoro';
@@ -87,6 +88,9 @@ export interface BackupSettings {
   dailyGoalHistory?: GoalChange[];
   /** Minutes the student can study per weekday (version 3, the study plan); missing = none set. */
   availability?: Availability;
+  keepAwake?: boolean;
+  awayRule?: AwayRule;
+  reminders?: { prefs: ReminderPrefs; confirmed: boolean };
 }
 
 export interface BackupExam {
@@ -157,7 +161,7 @@ export interface ParseOptions {
 export const REPLACE_UNDO_MS = 24 * 3_600_000;
 
 export function canUndoReplace(createdAt: number, now: number): boolean {
-  return now >= createdAt && now - createdAt < REPLACE_UNDO_MS;
+  return !replaceUndoExpired(createdAt, now);
 }
 
 /** The copy is past its day and is deleted (it holds a full copy of the data). */
@@ -251,8 +255,13 @@ function int(v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): number {
   return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : fail();
 }
 
-function intOrNull(v: unknown, min = 0): number | null {
-  return v === null || v === undefined ? null : int(v, min);
+function calendarTime(v: unknown): number {
+  const ms = int(v, 0, MAX_DATE_MS);
+  return calendarDayAt(ms) === null ? fail() : ms;
+}
+
+function bool(v: unknown): boolean {
+  return typeof v === 'boolean' ? v : fail();
 }
 
 function str(v: unknown, pattern: RegExp, maxLength = 120): string {
@@ -272,7 +281,7 @@ const PAUSE_KINDS: readonly PauseKind[] = ['manual', 'away', 'break'];
 /** A calendar day `YYYY-MM-DD` that exists (no `2026-02-30`, `2026-99-99`). */
 function day(v: unknown): DayKey {
   const d = str(v, DAY, 10);
-  return addDays(d, 0) === d ? d : fail();
+  return isCalendarDay(d) ? d : fail();
 }
 
 function unique<T>(items: T[], key: (item: T) => string): T[] {
@@ -292,19 +301,20 @@ function sessionTimeOk(s: CompletedSession): boolean {
 
 function parseSession(value: unknown): CompletedSession {
   const v = obj(value);
-  const startedAt = int(v.startedAt);
-  const endedAt = int(v.endedAt, startedAt);
+  const startedAt = int(v.startedAt, 0, MAX_DATE_MS);
+  const endedAt = int(v.endedAt, startedAt, MAX_DATE_MS);
   // Pauses only shorten a session, so out-of-range ones are clipped to it instead of rejected.
   const clip = (n: number, min: number) => Math.min(endedAt, Math.max(min, n));
   const pauses: ClosedPause[] = arr(v.pauses, MAX_PAUSES).map((p) => {
     const q = obj(p);
-    const start = clip(int(q.start), startedAt);
+    const start = clip(int(q.start, 0, MAX_DATE_MS), startedAt);
     return {
       start,
-      end: clip(int(q.end), start),
+      end: clip(int(q.end, 0, MAX_DATE_MS), start),
       kind: q.kind === undefined ? 'manual' : oneOf(q.kind, PAUSE_KINDS),
     };
   });
+  int(v.durationMs, 0, endedAt - startedAt);
   const session: CompletedSession = {
     id: str(v.id, ID, 64),
     subjectId: str(v.subjectId, SUBJECT, 40),
@@ -312,7 +322,7 @@ function parseSession(value: unknown): CompletedSession {
     startedAt,
     endedAt,
     pauses,
-    durationMs: int(v.durationMs, 0, endedAt - startedAt),
+    durationMs: intervalsTotal(workIntervals(startedAt, pauses, endedAt)),
     source: oneOf(v.source, ['timer', 'manual'] as const),
   };
   // Version 2: only sessions with a count carry it (the app never stores 0).
@@ -335,8 +345,8 @@ function parseExam(value: unknown): BackupExam | null {
   const v = obj(value);
   const id = str(v.id, ID, 64);
   const takenOn = day(v.takenOn);
-  const createdAt = int(v.createdAt);
-  const analysisDoneAt = intOrNull(v.analysisDoneAt);
+  const createdAt = calendarTime(v.createdAt);
+  const analysisDoneAt = v.analysisDoneAt == null ? null : calendarTime(v.analysisDoneAt);
   const kindName = str(v.kind, ID, 40);
   const scope = oneOf(v.scope, ['genel', 'brans'] as const);
   const bransName = scope === 'brans' ? str(v.bransSectionId, ID, 40) : v.bransSectionId == null ? null : fail();
@@ -371,7 +381,7 @@ function parseExam(value: unknown): BackupExam | null {
 function parseTopicProgress(value: unknown): BackupTopicProgress {
   const v = obj(value);
   if (!isTopicStatus(v.status)) fail();
-  return { topicId: str(v.topicId, ID), status: v.status, updatedAt: int(v.updatedAt) };
+  return { topicId: str(v.topicId, ID), status: v.status, updatedAt: calendarTime(v.updatedAt) };
 }
 
 /** Net targets, and how many were left out because their section no longer fits. */
@@ -455,6 +465,27 @@ function withAvailability(settings: BackupSettings, availability: Availability |
   return availability === null || availability === undefined ? rest : { ...rest, availability };
 }
 
+function parseReminders(value: unknown): NonNullable<BackupSettings['reminders']> {
+  const v = obj(value);
+  const prefs = obj(v.prefs);
+  const longSession = obj(prefs.longSession);
+  const daily = obj(prefs.daily);
+  const minute = int(daily.minute, 0, 59);
+  if (minute % DAILY_MINUTE_STEP !== 0) fail();
+  return {
+    confirmed: bool(v.confirmed),
+    prefs: {
+      longSession: {
+        enabled: bool(longSession.enabled),
+        hours: int(longSession.hours, LONG_SESSION_HOURS.min, LONG_SESSION_HOURS.max),
+      },
+      pomodoro: { enabled: bool(obj(prefs.pomodoro).enabled) },
+      daily: { enabled: bool(daily.enabled), hour: int(daily.hour, 0, 23), minute },
+      examAnalysis: { enabled: bool(obj(prefs.examAnalysis).enabled) },
+    },
+  };
+}
+
 function parseSettings(value: unknown): { settings: BackupSettings; skippedTargets: number } {
   const v = obj(value ?? {});
   const examDates: Partial<Record<ExamType, DayKey>> = {};
@@ -478,6 +509,9 @@ function parseSettings(value: unknown): { settings: BackupSettings; skippedTarge
     netTargets: netTargets.targets,
     lastSubject: v.lastSubject === null || v.lastSubject === undefined ? null : str(v.lastSubject, SUBJECT, 40),
   };
+  if (v.keepAwake !== undefined) settings.keepAwake = bool(v.keepAwake);
+  if (v.awayRule !== undefined) settings.awayRule = oneOf(v.awayRule, ['ask', 'count'] as const);
+  if (v.reminders !== undefined) settings.reminders = parseReminders(v.reminders);
   return {
     settings: withAvailability(
       withGoalHistory(
@@ -553,7 +587,7 @@ export function parseBackup(text: string, options: ParseOptions = {}): ParseResu
   if (version > BACKUP_SCHEMA_VERSION) return { ok: false, error: 'too_new' };
   try {
     const v = upgrade(raw as Obj, version);
-    const exportedAt = int(v.exportedAt, 0, MAX_DATE_MS);
+    const exportedAt = calendarTime(v.exportedAt);
     const sessions = unique(arr(v.sessions).map(parseSession), (s) => s.id);
     const kept = options.keepWrongClockSessions === true ? sessions : sessions.filter(sessionTimeOk);
     const allExams = arr(v.exams).map(parseExam);
@@ -609,8 +643,23 @@ function mergeGoalHistory(current: BackupSettings, incoming: BackupSettings): Go
 }
 
 /**
+ * The file's settings for a "Değiştir": files from before `keepAwake`, `awayRule` and `reminders`
+ * were backed up do not have them, so this device's values stay. "Geri al" uses it only for a copy
+ * made by such a version (no `allSettings` mark): in a newer copy a missing key means it was not set.
+ */
+export function keepSettingsNotInFile(current: BackupSettings, file: BackupSettings): BackupSettings {
+  const settings = { ...file };
+  if (file.keepAwake === undefined && current.keepAwake !== undefined) settings.keepAwake = current.keepAwake;
+  if (file.awayRule === undefined && current.awayRule !== undefined) settings.awayRule = current.awayRule;
+  if (file.reminders === undefined && current.reminders !== undefined) settings.reminders = current.reminders;
+  return settings;
+}
+
+/**
  * The data to keep after importing `incoming` into `current`.
- * - `replace`: exactly the file's data (this device's sessions, exams, topics and settings go).
+ * - `replace`: exactly `incoming` (this device's sessions, exams, topics and settings go). For a
+ *   picked file, `importBackup` first fills in the settings older files lack
+ *   (`keepSettingsNotInFile`); "Geri al" does so only for a copy made by 0.5.x.
  * - `merge`: this device wins wherever both have the same record (same id, same topic, a setting
  *   that is set here); records and settings only the file has are added. A setting that is empty
  *   here (no daily goal, no own exam date) is filled from the file, the merge text says so
@@ -641,6 +690,12 @@ export function mergeBackup(current: BackupData, incoming: BackupData, mode: Imp
     netTargets: { ...i.netTargets, ...c.netTargets },
     lastSubject: c.lastSubject ?? i.lastSubject,
   };
+  const keepAwake = c.keepAwake ?? i.keepAwake;
+  const awayRule = c.awayRule ?? i.awayRule;
+  const reminders = c.reminders ?? i.reminders;
+  if (keepAwake !== undefined) settings.keepAwake = keepAwake;
+  if (awayRule !== undefined) settings.awayRule = awayRule;
+  if (reminders !== undefined) settings.reminders = reminders;
   return {
     sessions: byId(current.sessions, incoming.sessions, (s) => s.id),
     exams: byId(current.exams, incoming.exams, (e) => e.id),

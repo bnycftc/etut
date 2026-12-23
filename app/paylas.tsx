@@ -14,8 +14,7 @@ import { shareImage } from '@/storage/file-io';
 import { sessionsOverlapping } from '@/storage/sessions';
 import { tr } from '@/strings';
 import { Button, Chip, ChipRow, Label, Screen } from '@/ui/components';
-import { formatDuration } from '@/ui/format';
-import { CARD_EXPORT, type CardScheme, StudyCardView } from '@/ui/study-card';
+import { CARD_EXPORT, type CardScheme, studyCardLabel, StudyCardView } from '@/ui/study-card';
 import { space } from '@/ui/theme';
 
 /** Daily / weekly 9:16 study card, shared as a PNG through the system share sheet. */
@@ -106,10 +105,7 @@ export default function ShareCardScreen() {
         testID="share-card-preview"
         accessible
         accessibilityRole="image"
-        accessibilityLabel={tr.share.a11y(
-          period === 'day' ? tr.share.cardDay : tr.share.cardWeek,
-          formatDuration(card.totalMs),
-        )}
+        accessibilityLabel={studyCardLabel(card)}
         style={{ alignItems: 'center' }}>
         <StudyCardView ref={cardRef} card={card} scheme={scheme} width={cardWidth} />
       </View>

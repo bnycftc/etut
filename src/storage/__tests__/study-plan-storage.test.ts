@@ -46,6 +46,7 @@ jest.mock('../kv', () => ({
   loadCustomExamDate: () => mockData.examDay,
 }));
 jest.mock('../sessions', () => ({
+  allSessions: () => mockData.sessions,
   sessionsOverlapping: jest.fn((from: number, to: number) =>
     mockData.sessions.filter((s) => s.endedAt > from && s.startedAt < to),
   ),
@@ -289,27 +290,32 @@ describe('the plan through the week', () => {
     expect(from(plan, 3).some((b) => worked.has(b.topicId))).toBe(false);
   });
 
-  it('a topic marked Tekrar on Friday comes on Friday or later, not on a past day', () => {
+  it('a topic marked Tekrar on Tuesday comes from its due day on, not on a past day or the same day', () => {
     const monday = planOn(0);
-    for (const n of [0, 1, 2, 3]) study(onDay(monday, n), true);
+    study(onDay(monday, 0), true);
     const planned = new Set(monday.blocks.map((b) => b.topicId));
     const other = topicsForSubject('YKS', 'sayisal', 'matematik').find((t) => !planned.has(t.id))!.id;
     const studied = monday.blocks.find((b) => b.day === 0 && b.subjectId === 'matematik')!.topicId!;
     for (const topicId of [other, studied]) {
-      mockData.marks = { [topicId]: { status: 'review', updatedAt: noon(4) } };
-      const plan = planOn(4);
-      expect(plan.blocks.filter((b) => b.day < 4)).toEqual(monday.blocks.filter((b) => b.day < 4));
-      expect(from(plan, 4).filter((b) => b.topicId === topicId).map((b) => b.reason)).toEqual(['review']);
+      mockData.marks = { [topicId]: { status: 'review', updatedAt: noon(1) } };
+      const plan = planOn(1);
+      expect(plan.blocks.filter((b) => b.day < 1)).toEqual(monday.blocks.filter((b) => b.day < 1));
+      const blocks = from(plan, 1).filter((b) => b.topicId === topicId);
+      expect(blocks.map((b) => b.reason)).toEqual(['review']);
+      expect(blocks[0].day).toBeGreaterThanOrEqual(2);
     }
   });
 
-  it('a Tekrar mark set before the study does not bring the topic back the same week', () => {
+  it('a reviewed topic comes back once its next review is due, three days later', () => {
     mockData.marks = { [B]: { status: 'review', updatedAt: dayStartMs('2026-10-30') } };
     const monday = planOn(0);
-    const block = monday.blocks.find((b) => b.topicId === B)!;
-    expect(block).toMatchObject({ day: 0, reason: 'review' });
+    expect(monday.blocks.find((b) => b.topicId === B)).toMatchObject({ day: 0, reason: 'review' });
     study(onDay(monday, 0), true);
-    expect(planOn(1).blocks).toEqual(monday.blocks);
+    const plan = planOn(1);
+    expect(onDay(plan, 0)).toEqual(onDay(monday, 0));
+    const again = from(plan, 1).filter((b) => b.topicId === B);
+    expect(again.map((b) => b.reason)).toEqual(['review']);
+    expect(again[0].day).toBeGreaterThanOrEqual(3);
   });
 
   it('counts the days to the exam from today; a passed own date ends the topics', () => {

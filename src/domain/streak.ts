@@ -92,6 +92,13 @@ export function goalOfDay(history: GoalHistory, current: number, today: DayKey):
   };
 }
 
+/** Today's goal to compare against when changing or re-enabling it. */
+export function goalBeforeChange(history: GoalHistory, current: number | null, today: DayKey): number | null {
+  return current === null
+    ? history.filter((c) => c.from <= today).pop()?.minutes ?? null
+    : goalOfDay(history, current, today)(today);
+}
+
 /** The goal that starts tomorrow (a raise after today's goal was met), if there is one. */
 export function goalFromTomorrow(history: GoalHistory, today: DayKey): number | null {
   return history.find((c) => c.from > today)?.minutes ?? null;
@@ -115,7 +122,7 @@ export function withGoalChange(
   todayMs = 0,
 ): GoalHistory {
   if (minutes === previous) return history;
-  const todayGoal = previous === null ? null : goalOfDay(history, previous, today)(today);
+  const todayGoal = goalBeforeChange(history, previous, today);
   const known = history.length === 0 && previous !== null ? [{ from: addDays(today, -1), minutes: previous }] : history;
   if (minutes === null) return known;
   const kept = known.filter((c) => c.from < today);

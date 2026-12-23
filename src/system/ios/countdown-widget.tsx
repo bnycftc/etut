@@ -11,7 +11,14 @@
  */
 
 import { Spacer, Text, VStack } from '@expo/ui/swift-ui';
-import { containerBackground, font, foregroundStyle, lineLimit, monospacedDigit } from '@expo/ui/swift-ui/modifiers';
+import {
+  containerBackground,
+  font,
+  foregroundStyle,
+  lineLimit,
+  minimumScaleFactor,
+  monospacedDigit,
+} from '@expo/ui/swift-ui/modifiers';
 import type { WidgetEnvironment } from 'expo-widgets';
 
 import type { CountdownWidgetProps } from '../surface-props';
@@ -59,7 +66,14 @@ export const CountdownWidget = (props: CountdownWidgetProps, environment: Widget
       <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(accent), lineLimit(1)]}>{title}</Text>
       <Spacer />
       {daysText !== null ? (
-        <Text modifiers={[font({ size: 34, weight: 'bold', design: 'rounded' }), monospacedDigit(), lineLimit(1)]}>
+        <Text
+          modifiers={[
+            font({ size: 34, weight: 'bold', design: 'rounded' }),
+            monospacedDigit(),
+            // "255 gün · tahmini" needs the second line.
+            lineLimit(2),
+            minimumScaleFactor(0.6),
+          ]}>
           {daysText}
         </Text>
       ) : null}

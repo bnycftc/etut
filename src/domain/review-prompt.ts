@@ -4,8 +4,8 @@
  * it really appears (at most three times in 365 days). Etüt asks only
  *
  * - on a 15+ profile: the same gate as the study card (`canShareCard`, K-16); under 15 never;
- * - right after a finished, calm moment: a saved mock exam once at least 3 are saved, or a finished
- *   session on a day that keeps a daily-goal streak of at least 7 days;
+ * - right after a finished, calm moment: a saved mock exam once at least 2 are saved, or a finished
+ *   session on a day that keeps a daily-goal streak of at least 3 days;
  * - while the app is on screen, never in the background or while it is switching;
  * - for a finished session, only within 30 s after its "Geri al" window: that timer pauses while
  *   the phone is locked, so a session finished just before locking never brings the dialog hours
@@ -13,8 +13,8 @@
  * - never while a session is running or paused (a timer is never interrupted);
  * - at most once in 120 days, counted from the last time it asked.
  *
- * The streak is the app's own (`streak.ts`): 7 goal days in which one missed day a week is a
- * rest day that keeps the streak alive, so the 7 goal days need not be consecutive.
+ * The streak is the app's own (`streak.ts`): one missed day a week can count as a rest day
+ * that keeps the streak alive, so the 3 goal days need not be consecutive.
  */
 
 import { UNDO_FINISH_MS } from './finish';
@@ -22,8 +22,8 @@ import { DAY_MS } from './istanbul-day';
 import type { Profile } from './profile';
 import { canShareCard } from './share-card';
 
-export const REVIEW_MIN_EXAMS = 3;
-export const REVIEW_MIN_STREAK_DAYS = 7;
+export const REVIEW_MIN_EXAMS = 2;
+export const REVIEW_MIN_STREAK_DAYS = 3;
 export const REVIEW_INTERVAL_DAYS = 120;
 /** A finished session is still "the moment" this long after Bitir: "Geri al" and 30 s more. */
 export const REVIEW_FINISH_WINDOW_MS = UNDO_FINISH_MS + 30_000;

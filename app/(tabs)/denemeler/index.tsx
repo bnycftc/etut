@@ -214,7 +214,8 @@ export default function ExamsScreen() {
         </Card>
       ) : null}
 
-      {chartKind !== null && section !== null ? (
+      {/* Before the first exam there is nothing to chart or compare: only the buttons and the empty state. */}
+      {exams.length > 0 && chartKind !== null && section !== null ? (
         <>
           <Card>
             <Label variant="heading">{tr.exams.chartTitle(tr.examKind(chartKind))}</Label>
@@ -328,66 +329,68 @@ export default function ExamsScreen() {
         </>
       ) : null}
 
-      <Card>
-        <Label variant="heading">{tr.analysis.topMissedTitle}</Label>
-        {missed.length === 0 ? (
-          <Label variant="muted">{tr.analysis.topMissedEmpty}</Label>
-        ) : (
-          <Label variant="small" testID="missed-window">
-            {tr.analysis.topMissedWindow(MISSED_WINDOW)}
-          </Label>
-        )}
-        {missed.map((m, i) => {
-          const status = data.statuses[m.topicId];
-          const since = studiedSince[m.topicId] ?? 0;
-          return (
-            <View key={m.topicId} style={{ gap: 6 }}>
-              <Row>
-                <Label style={{ flex: 1 }}>
-                  {i + 1}. {m.name}
+      {exams.length > 0 ? (
+        <Card>
+          <Label variant="heading">{tr.analysis.topMissedTitle}</Label>
+          {missed.length === 0 ? (
+            <Label variant="muted">{tr.analysis.topMissedEmpty}</Label>
+          ) : (
+            <Label variant="small" testID="missed-window">
+              {tr.analysis.topMissedWindow(MISSED_WINDOW)}
+            </Label>
+          )}
+          {missed.map((m, i) => {
+            const status = data.statuses[m.topicId];
+            const since = studiedSince[m.topicId] ?? 0;
+            return (
+              <View key={m.topicId} style={{ gap: 6 }}>
+                <Row>
+                  <Label style={{ flex: 1 }}>
+                    {i + 1}. {m.name}
+                  </Label>
+                  <Label variant="muted">{tr.analysis.markRow(m.wrong, m.blank)}</Label>
+                </Row>
+                <Row>
+                  <Chip
+                    testID={`missed-review-${m.topicId}`}
+                    title={tr.analysis.review}
+                    accessibilityLabel={tr.analysis.reviewA11y(m.name)}
+                    selected={status === 'review'}
+                    onPress={() => {
+                      setTopicStatus(m.topicId, toggleStatus(status, 'review'), Date.now());
+                      notifyDataChanged('topics');
+                    }}
+                  />
+                  {m.study !== null ? (
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        testID={`missed-study-${m.topicId}`}
+                        kind="secondary"
+                        title={tr.analysis.study}
+                        accessibilityLabel={tr.analysis.studyA11y(m.name)}
+                        accessibilityHint={app.active !== null ? tr.analysis.studyBusy : undefined}
+                        disabled={app.active !== null}
+                        onPress={() => {
+                          const study = m.study;
+                          if (study !== null) studyTopic(study.subjectId, study.topicId);
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </Row>
+                <Label variant="small" testID={`missed-since-${m.topicId}`}>
+                  {tr.analysis.missedSince(formatDay(m.lastMissedOn), since >= MINUTE_MS ? formatDuration(since) : null)}
                 </Label>
-                <Label variant="muted">{tr.analysis.markRow(m.wrong, m.blank)}</Label>
-              </Row>
-              <Row>
-                <Chip
-                  testID={`missed-review-${m.topicId}`}
-                  title={tr.analysis.review}
-                  accessibilityLabel={tr.analysis.reviewA11y(m.name)}
-                  selected={status === 'review'}
-                  onPress={() => {
-                    setTopicStatus(m.topicId, toggleStatus(status, 'review'), Date.now());
-                    notifyDataChanged('topics');
-                  }}
-                />
-                {m.study !== null ? (
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      testID={`missed-study-${m.topicId}`}
-                      kind="secondary"
-                      title={tr.analysis.study}
-                      accessibilityLabel={tr.analysis.studyA11y(m.name)}
-                      accessibilityHint={app.active !== null ? tr.analysis.studyBusy : undefined}
-                      disabled={app.active !== null}
-                      onPress={() => {
-                        const study = m.study;
-                        if (study !== null) studyTopic(study.subjectId, study.topicId);
-                      }}
-                    />
-                  </View>
-                ) : null}
-              </Row>
-              <Label variant="small" testID={`missed-since-${m.topicId}`}>
-                {tr.analysis.missedSince(formatDay(m.lastMissedOn), since >= MINUTE_MS ? formatDuration(since) : null)}
-              </Label>
-            </View>
-          );
-        })}
-        {app.active !== null && missed.some((m) => m.study !== null) ? (
-          <Label variant="small">{tr.analysis.studyBusy}</Label>
-        ) : null}
-      </Card>
+              </View>
+            );
+          })}
+          {app.active !== null && missed.some((m) => m.study !== null) ? (
+            <Label variant="small">{tr.analysis.studyBusy}</Label>
+          ) : null}
+        </Card>
+      ) : null}
 
-      <Label variant="heading">{tr.exams.listTitle}</Label>
+      {exams.length > 0 ? <Label variant="heading">{tr.exams.listTitle}</Label> : null}
       {exams.length === 0 ? (
         <EmptyState
           testID="exams-empty"

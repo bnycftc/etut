@@ -60,10 +60,8 @@ export default function BackupScreen() {
     setReplaceSure(null);
   };
   const undo = useStored(`undo|${dataVersions.settings}`, loadReplaceUndo);
-  // A render clock, not Date.now(): the React Compiler would keep the first result while `undo`
-  // stays. Never before the copy itself (it may be newer than the clock's last tick).
-  const clock = useNow(false);
-  const now = undo === null ? clock : Math.max(clock, undo.createdAt);
+  // A render clock keeps this check fresh under the React Compiler.
+  const now = useNow(false);
   const undoable = undo !== null && canUndoReplace(undo.createdAt, now);
   // A copy too old to offer is not kept either (it holds a full copy of the data).
   const expired = undo !== null && replaceUndoExpired(undo.createdAt, now);
@@ -184,7 +182,7 @@ export default function BackupScreen() {
       const csv =
         which === 'sessions'
           ? toCsv([...tr.csv.sessionHeader, tr.questions.csvHeader], sessionRows(data.sessions, CSV_LABELS))
-          : toCsv(tr.csv.examHeader, examRows(data.exams, CSV_LABELS));
+          : toCsv([...tr.csv.examHeader, tr.csv.examId], examRows(data.exams, CSV_LABELS));
       report(
         await shareTextFile(which === 'sessions' ? tr.csv.sessionsFile(today) : tr.csv.examsFile(today), csv, {
           mimeType: 'text/csv',

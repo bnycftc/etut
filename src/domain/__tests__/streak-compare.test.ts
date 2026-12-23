@@ -247,6 +247,15 @@ describe('goal history: each day is judged by the goal of that day', () => {
     expect(withGoalChange(h, null, 60, '2026-10-20')).toEqual(h);
   });
 
+  it('keeps a completed day when switching an increased goal back on', () => {
+    const today = '2026-10-08';
+    const raised = withGoalChange([], 60, 120, today, min(60));
+    const off = withGoalChange(raised, 120, null, today);
+    const again = withGoalChange(off, null, 120, today, min(60));
+    expect(again).toEqual(raised);
+    expect(computeStreak((day) => day === today ? min(60) : 0, today, goalOfDay(again, 120, today)).todayMet).toBe(true);
+  });
+
   describe('changing the goal today (V-03)', () => {
     // 60 since Monday; Mon–Thu 70 min each, so today (Thursday) is met at 60.
     const h = [{ from: '2026-10-05', minutes: 60 }];

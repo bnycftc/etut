@@ -176,7 +176,7 @@ describe('widget props', () => {
       'Tahmini sınav günü bugün',
     );
     expect(todayWidgetProps({ ...base, countdown: { examType: 'YKS', daysLeft: 3, estimated: true } }).countdownLine).toBe(
-      'YKS’ye 3 gün',
+      'YKS’ye 3 gün · tahmini',
     );
     expect(todayWidgetProps({ ...base, countdown: null }).countdownLine).toBeNull();
     expect(emptyWidgetProps().countdownLine).toBeNull();
@@ -298,6 +298,11 @@ describe('plan on the surfaces (0.5.0)', () => {
     expect(countdownWidgetProps({ at: T0, examType: 'DIGER', daysLeft: 3, estimated: false })).toMatchObject({
       title: 'Sınavına',
       inline: 'Sınavına 3 gün',
+    });
+    // An estimated date says so next to the number.
+    expect(countdownWidgetProps({ at: T0, examType: 'YKS', daysLeft: 255, estimated: true })).toMatchObject({
+      daysText: '255 gün · tahmini',
+      inline: 'YKS’ye 255 gün · tahmini',
     });
     expect(countdownWidgetProps({ at: T0, examType: 'LGS', daysLeft: 0, estimated: false })).toMatchObject({
       daysText: null,

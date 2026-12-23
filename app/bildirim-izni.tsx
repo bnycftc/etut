@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { DEFAULT_REMINDER_PREFS, type ReminderKey, type ReminderPrefs, remindersAfterConfirm } from '@/domain/reminders';
@@ -7,6 +7,7 @@ import { loadReminderPrefs, loadRemindersConfirmed, storeReminderPrefs, storeRem
 import { tr } from '@/strings';
 import { notifications } from '@/system/notifications';
 import type { NotificationPermission } from '@/system/types';
+import { backOrReplace } from '@/ui/back-or-replace';
 import { Button, Card, Label, Screen } from '@/ui/components';
 
 const REMINDER_KEYS = Object.keys(DEFAULT_REMINDER_PREFS) as ReminderKey[];
@@ -56,7 +57,7 @@ export default function NotificationPermissionScreen() {
       storeReminderPrefs(prefs);
       storeRemindersConfirmed();
       notifyDataChanged('settings');
-      router.back();
+      backOrReplace('/hatirlaticilar');
     }
   };
 
@@ -94,7 +95,7 @@ export default function NotificationPermissionScreen() {
             testID="notification-permission-close"
             kind="secondary"
             title={tr.notificationPermission.close}
-            onPress={() => router.back()}
+            onPress={() => backOrReplace('/hatirlaticilar')}
           />
         </>
       ) : (

@@ -6,6 +6,7 @@
 
 import type { BackupData, BackupExam, BackupSettings, BackupTopicProgress } from '../domain/backup';
 import { net, totalNet } from '../domain/net';
+import { DEFAULT_REMINDER_PREFS } from '../domain/reminders';
 import { EXAM_TYPES, type ExamType } from '../domain/profile';
 import { normalizeQuestions } from '../domain/questions';
 import { isTopicStatus } from '../domain/topics';
@@ -17,9 +18,15 @@ import {
   loadDailyGoalHistory,
   loadLastSubject,
   loadNetTargets,
+  loadRemindersConfirmed,
+  loadStoredAwayRule,
+  loadStoredKeepAwake,
   loadStoredPomodoroConfig,
+  loadStoredReminderPrefs,
   loadStoredTimerMode,
   restoreDailyGoal,
+  restoreReminders,
+  restoreTimerSafety,
   restoreTimerSettings,
   storeCustomExamDate,
   storeLastSubject,
@@ -45,6 +52,13 @@ function readSettings(): BackupSettings {
     lastSubject: loadLastSubject(),
   };
   // Optional keys, left out when empty (as `parseSettings` returns them).
+  const keepAwake = loadStoredKeepAwake();
+  const awayRule = loadStoredAwayRule();
+  const prefs = loadStoredReminderPrefs();
+  const confirmed = loadRemindersConfirmed();
+  if (keepAwake !== undefined) settings.keepAwake = keepAwake;
+  if (awayRule !== undefined) settings.awayRule = awayRule;
+  if (prefs !== undefined || confirmed) settings.reminders = { prefs: prefs ?? DEFAULT_REMINDER_PREFS, confirmed };
   const dailyGoalHistory = loadDailyGoalHistory();
   if (dailyGoalHistory.length > 0) settings.dailyGoalHistory = [...dailyGoalHistory];
   const availability = loadAvailability();
@@ -91,6 +105,8 @@ export function readBackupData(): BackupData {
 function writeSettings(s: BackupSettings): void {
   restoreDailyGoal(s.dailyGoalMinutes, s.dailyGoalHistory ?? []);
   restoreTimerSettings(s.timerMode, s.pomodoro);
+  restoreTimerSafety(s.keepAwake, s.awayRule);
+  restoreReminders(s.reminders?.prefs, s.reminders?.confirmed ?? false);
   for (const t of EXAM_TYPES) storeCustomExamDate(t, s.examDates[t] ?? null);
   storeNetTargets(s.netTargets);
   if (s.lastSubject === null) clearLastSubject();
@@ -104,9 +120,8 @@ function writeSettings(s: BackupSettings): void {
  * one transaction, after the settings. Total nets are recomputed from scores.
  *
  * All or nothing on an error: the rows roll back, the previous settings are written again and the
- * error is thrown. The settings are in another database file (kv-store), so this is not atomic if
- * the app is killed in between: settings may then be new, in part or in full, next to the old rows.
- * They are not written inside the transaction: SQLite on web cannot hold both files' journals open.
+ * error is thrown. User restores keep a pending snapshot for cold-start recovery.
+ * Settings are written outside the transaction: SQLite on web cannot hold both files' journals open.
  */
 export function writeBackupData(data: BackupData): void {
   const db = getDb();
