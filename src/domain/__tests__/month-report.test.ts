@@ -96,6 +96,19 @@ describe('month calendar', () => {
     expect(tie.bestDay?.day).toBe('2026-09-02');
   });
 
+  it('a day under a minute ("0 dk") is a rest day, not a study day; its time stays in the total', () => {
+    const spans = [
+      span('fizik', '2026-10-01', 9, 60),
+      span('fizik', '2026-10-02', 9, 8 / 60),
+      span('fizik', '2026-10-03', 9, 1),
+    ];
+    const view = monthView(spans, '2026-10-01', '2026-10-05');
+    expect(view).toMatchObject({ elapsedDays: 4, studyDays: 2, restDays: 2, totalMs: 61 * MIN + 8_000 });
+    expect(view.averageStudyDayMs).toBe(30.5 * MIN);
+    const short = monthView([spans[1]], '2026-10-01', '2026-10-05');
+    expect(short).toMatchObject({ studyDays: 0, restDays: 4, bestDay: null, averageStudyDayMs: 0, totalMs: 8_000 });
+  });
+
   it('installed mid-month: the days before are neutral and out of the count', () => {
     // Profile made on the 15th, nothing older; today is the 18th, studied on the 15th and 17th.
     const first = firstUseDay(dayStartMs('2026-10-15') + 20 * HOUR, null);

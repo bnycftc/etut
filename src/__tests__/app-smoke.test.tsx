@@ -5605,6 +5605,23 @@ describe('ders karnesi, soru sayısı, ders hedefi, aylık görünüm', () => {
     expect(screen.getByTestId('monthly-empty')).toBeTruthy();
   });
 
+  it('a month with only a few seconds of study keeps its total but has no day studied', () => {
+    memory.sessions = [studied('a', 'matematik', '2026-10-01T07:00:00Z', 8 / 60)];
+    renderRouter(APP_DIR, { initialUrl: '/haftalik' });
+    expect(screen.queryByTestId('monthly-empty')).toBeNull();
+    expect(screen.getByText('Çalıştığın gün: 0/6')).toBeTruthy();
+  });
+
+  it.each([
+    [1, true],
+    [8 / 60, false],
+  ])('backup reminder after 6 days of study and one of %d min: shown = %s', (minutes, shown) => {
+    memory.sessions = [1, 2, 3, 4, 5, 6].map((d) => studied(`s${d}`, 'fizik', `2026-10-0${d}T07:00:00Z`, d === 6 ? minutes : 30));
+    memory.sessions.push(studied('s0', 'fizik', '2026-09-30T07:00:00Z', 30));
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.queryByTestId('backup-nudge') !== null).toBe(shown);
+  });
+
   it('history shows the questions of a day', () => {
     memory.sessions = [studied('a', 'matematik', '2026-10-06T07:00:00Z', 60, { questions: 30 })];
     renderRouter(APP_DIR, { initialUrl: '/gecmis' });

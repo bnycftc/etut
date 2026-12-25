@@ -482,6 +482,17 @@ describe('weeklySummary', () => {
     expect(weeklySummary(spans, '2026-10-05', null).goalDays).toBeNull();
   });
 
+  it('a day under a minute ("0 dk") is not a study day; its time stays in the total', () => {
+    const day = (key: string, ms: number) => {
+      const startedAt = at(`${key}T06:00:00Z`);
+      return { subjectId: 'fizik', startedAt, endedAt: startedAt + ms, pauses: [] };
+    };
+    const w = weeklySummary([day('2026-10-05', 8_000), day('2026-10-06', min(1)), day('2026-10-07', min(3))], '2026-10-05', null);
+    expect(w).toMatchObject({ activeDays: 2, averageActiveDayMs: min(2), totalMs: min(4) + 8_000 });
+    const short = weeklySummary([day('2026-10-05', 8_000)], '2026-10-05', null);
+    expect(short).toMatchObject({ activeDays: 0, bestDay: null, averageActiveDayMs: 0, totalMs: 8_000 });
+  });
+
   it('an empty week has no best day and a zero average', () => {
     const w = weeklySummary([], '2026-10-05', null);
     expect(w.bestDay).toBeNull();

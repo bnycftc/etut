@@ -6,8 +6,10 @@
 import {
   dailyTotals,
   type DayTotal,
+  isStudyDay,
   type SessionSpan,
   spanStudyMs,
+  STUDY_MIN_MS,
   studiedBetween,
 } from './daily-totals';
 import { addDays, DAY_MS, type DayKey, dayStartMs, istanbulDayKey } from './istanbul-day';
@@ -37,9 +39,6 @@ export function compareWithPast(spans: SessionSpan[], now: number): SelfComparis
   };
 }
 
-/** Shown parts of the home screen's comparison line need at least this much (a whole "1 dk"). */
-const COMPARE_MIN_MS = 60_000;
-
 export interface ComparisonLine {
   /** Yesterday up to the same clock time; `null` = nothing to show for yesterday. */
   yesterday: number | null;
@@ -48,12 +47,13 @@ export interface ComparisonLine {
 }
 
 /**
- * The one comparison line under today's total: only the parts of the past that hold study time.
+ * The one comparison line under today's total: only the parts of the past that hold at
+ * least a whole minute of study.
  * `null` before there is any (the first days): no "0 dk · 0 dk · 0 dk" to compare with.
  */
 export function comparisonLine(c: SelfComparison): ComparisonLine | null {
-  const yesterday = c.yesterdaySameTime >= COMPARE_MIN_MS ? c.yesterdaySameTime : null;
-  const lastWeek = c.lastWeekSameTime >= COMPARE_MIN_MS ? c.lastWeekSameTime : null;
+  const yesterday = c.yesterdaySameTime >= STUDY_MIN_MS ? c.yesterdaySameTime : null;
+  const lastWeek = c.lastWeekSameTime >= STUDY_MIN_MS ? c.lastWeekSameTime : null;
   return yesterday === null && lastWeek === null ? null : { yesterday, lastWeek };
 }
 
@@ -67,10 +67,11 @@ export interface WeeklySummary {
   longest: { subjectId: string; ms: number; startedAt: number; manual: boolean } | null;
   /** Days of the week on which the goal of that day was met; `null` without a goal. */
   goalDays: number | null;
+  /** Days with at least a minute of study (`isStudyDay`). */
   activeDays: number;
-  /** The day with the most study time (the earliest of equal days); `null` in an empty week. */
+  /** The day with the most study time (the earliest of equal days); `null` without a study day. */
   bestDay: { day: DayKey; ms: number } | null;
-  /** Average over the days with study (rounded ms); 0 in an empty week. */
+  /** Average over the `activeDays` (rounded ms); 0 without one. */
   averageActiveDayMs: number;
 }
 
@@ -108,7 +109,7 @@ export function weeklySummary(
     }
   }
   const totalMs = totals.reduce((sum, t) => sum + t.totalMs, 0);
-  const active = totals.filter((t) => t.totalMs > 0);
+  const active = totals.filter((t) => isStudyDay(t.totalMs));
   let bestDay: WeeklySummary['bestDay'] = null;
   for (const t of active) if (bestDay === null || t.totalMs > bestDay.ms) bestDay = { day: t.day, ms: t.totalMs };
   return {
@@ -124,6 +125,6 @@ export function weeklySummary(
     goalDays: goalOf === null ? null : totals.filter((t) => goalMet(t.totalMs, goalOf(t.day))).length,
     activeDays: active.length,
     bestDay,
-    averageActiveDayMs: active.length === 0 ? 0 : Math.round(totalMs / active.length),
+    averageActiveDayMs: active.length === 0 ? 0 : Math.round(active.reduce((sum, t) => sum + t.totalMs, 0) / active.length),
   };
 }

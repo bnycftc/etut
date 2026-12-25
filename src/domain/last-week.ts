@@ -4,12 +4,9 @@
  */
 
 import { weeklySummary } from './compare';
-import type { SessionSpan } from './daily-totals';
+import { type SessionSpan, STUDY_MIN_MS } from './daily-totals';
 import { addDays, type DayKey, istanbulWeekday } from './istanbul-day';
 import { type GoalOf, weekStartOf } from './streak';
-
-/** The card shows whole minutes: less than one is nothing to show, for a week and for a difference. */
-const MIN_MS = 60_000;
 
 /** Monday of the week before the one `today` is in. */
 export function lastWeekStart(today: DayKey): DayKey {
@@ -34,15 +31,18 @@ export interface LastWeek {
   topSubjectId: string;
 }
 
-/** `spans` must cover `weekStart`'s week and the one before it. `null` = under a minute of study. */
+/**
+ * `spans` must cover `weekStart`'s week and the one before it. `null` = under a minute of study. The
+ * card shows whole minutes: less than one is nothing to show, for a week and for a difference.
+ */
 export function lastWeekRecap(spans: SessionSpan[], weekStart: DayKey, goalOf: GoalOf | null): LastWeek | null {
   const week = weeklySummary(spans, weekStart, goalOf);
-  if (week.totalMs < MIN_MS) return null;
+  if (week.totalMs < STUDY_MIN_MS) return null;
   const beforeMs = weeklySummary(spans, addDays(weekStart, -7), null).totalMs;
   const changeMs = week.totalMs - beforeMs;
   return {
     totalMs: week.totalMs,
-    changeMs: beforeMs < MIN_MS || Math.abs(changeMs) < MIN_MS ? null : changeMs,
+    changeMs: beforeMs < STUDY_MIN_MS || Math.abs(changeMs) < STUDY_MIN_MS ? null : changeMs,
     goalDays: week.goalDays,
     topSubjectId: week.bySubject[0].subjectId,
   };

@@ -8,7 +8,7 @@
  * counts once studied.
  */
 
-import { dailyTotals, type SessionSpan } from './daily-totals';
+import { dailyTotals, isStudyDay, type SessionSpan } from './daily-totals';
 import { addDays, type DayKey, istanbulDayKey, istanbulWeekday } from './istanbul-day';
 
 /** Shade of a day: 0 = no study, then <1 h, 1–3 h, 3–6 h, 6 h and more. */
@@ -71,8 +71,9 @@ export interface MonthView {
   totalMs: number;
   /** Days counted so far: study days and rest days (the "y" of "x/y"). */
   elapsedDays: number;
+  /** Days with at least a minute of study (`isStudyDay`). */
   studyDays: number;
-  /** Days from the first day of use up to yesterday without any study (today is not over). */
+  /** Days from the first day of use up to yesterday that are no study day (today is not over). */
   restDays: number;
   /** The day with the most study; the earlier one on a tie. `null` without study. */
   bestDay: { day: DayKey; ms: number } | null;
@@ -125,9 +126,9 @@ export function monthView(
     weeks.push(row);
   }
 
-  const studied = days.filter((d) => !d.future && d.ms > 0);
-  const restDays = days.filter((d) => !d.beforeStart && d.day < today && d.ms <= 0).length;
-  const totalMs = studied.reduce((sum, d) => sum + d.ms, 0);
+  const studied = days.filter((d) => !d.future && isStudyDay(d.ms));
+  const restDays = days.filter((d) => !d.beforeStart && d.day < today && !isStudyDay(d.ms)).length;
+  const studiedMs = studied.reduce((sum, d) => sum + d.ms, 0);
   let bestDay: MonthView['bestDay'] = null;
   for (const d of studied) if (bestDay === null || d.ms > bestDay.ms) bestDay = { day: d.day, ms: d.ms };
   return {
@@ -136,11 +137,11 @@ export function monthView(
     month: Number(monthStart.slice(5, 7)),
     weeks,
     days,
-    totalMs,
+    totalMs: days.reduce((sum, d) => (d.future ? sum : sum + d.ms), 0),
     elapsedDays: studied.length + restDays,
     studyDays: studied.length,
     restDays,
     bestDay,
-    averageStudyDayMs: studied.length === 0 ? 0 : Math.round(totalMs / studied.length),
+    averageStudyDayMs: studied.length === 0 ? 0 : Math.round(studiedMs / studied.length),
   };
 }

@@ -6,7 +6,7 @@
 import { useRef } from 'react';
 
 import { compareWithPast, type SelfComparison } from '../domain/compare';
-import { activeSpan, dailyTotals, pastDayTotals, type SessionSpan } from '../domain/daily-totals';
+import { activeSpan, dailyTotals, isStudyDay, pastDayTotals, type SessionSpan } from '../domain/daily-totals';
 import { addDays, DAY_MS, type DayKey, dayStartMs, istanbulDayKey, lastDays } from '../domain/istanbul-day';
 import { questionTotals } from '../domain/questions';
 import {
@@ -38,7 +38,7 @@ export interface StudyStats {
   /** The goal each day is judged by (`goalOfDay`); `null` without a goal. */
   goalOf: GoalOf | null;
   streak: StreakResult | null;
-  /** Days with any study time in the streak window (today included); for the backup reminder. */
+  /** Days studied (`isStudyDay`) in the streak window (today included); for the backup reminder. */
   studyDays: number;
   /** Subjects of the stored sessions in the streak window, most recently studied first. */
   recentSubjects: readonly string[];
@@ -64,7 +64,7 @@ export function useStudyStats(now: number): StudyStats {
     );
     const recentFrom = dayStartMs(weekStartOf(today)) - 7 * DAY_MS;
     let pastStudyDays = 0;
-    for (const ms of past.values()) if (ms > 0) pastStudyDays++;
+    for (const ms of past.values()) if (isStudyDay(ms)) pastStudyDays++;
     // A running session has no count yet: today's questions change only with the stored data.
     const todayQuestions = questionTotals(sessions, [today]).total;
     return {
@@ -120,7 +120,7 @@ export function useStudyStats(now: number): StudyStats {
     streakCache.current = { stored, history: goalHistory, key: streakKey, value: streak };
   }
 
-  const studyDays = stored.pastStudyDays + (todayTotal > 0 ? 1 : 0);
+  const studyDays = stored.pastStudyDays + (isStudyDay(todayTotal) ? 1 : 0);
   return {
     today,
     todayTotal,

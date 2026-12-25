@@ -94,6 +94,14 @@ export function dailyTotals(sessions: SessionSpan[], days: DayKey[]): DayTotal[]
   return days.map((d) => byDay.get(d)!);
 }
 
+/** A whole "1 dk": less than this is shown as "0 dk" and counts as no study. */
+export const STUDY_MIN_MS = 60_000;
+
+/** Whether a day with this total counts as a day studied ("çalıştığın gün"). */
+export function isStudyDay(totalMs: number): boolean {
+  return totalMs >= STUDY_MIN_MS;
+}
+
 /** Subjects of one day, largest first. */
 export function subjectBreakdown(total: DayTotal): { subjectId: string; ms: number }[] {
   return Object.entries(total.bySubject)

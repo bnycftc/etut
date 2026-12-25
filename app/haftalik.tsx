@@ -281,7 +281,7 @@ export default function WeeklyScreen() {
             onPress: () => setMonthOffset(monthOffset + 1),
           }}
         />
-        {monthly.studyDays === 0 ? (
+        {monthly.totalMs === 0 ? (
           <Label variant="muted" testID="monthly-empty">
             {tr.monthly.empty}
           </Label>
