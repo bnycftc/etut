@@ -88,11 +88,13 @@ tags:
     visible:
       id: timer-screen
     timeout: 30000
+# Scrolls only when the card is not fully on screen: the iPad shows the whole page, and centring
+# there cut the summary card under the tab bar.
 - scrollUntilVisible:
     element:
       id: plan-card
     direction: DOWN
-    centerElement: true
+    visibilityPercentage: 100
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
