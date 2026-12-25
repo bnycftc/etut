@@ -7,12 +7,15 @@
 // The data controller is read from the same EXPO_PUBLIC_ variables as the app build; nothing
 // personal is stored in this public repository. Without them the pages show the placeholder.
 // There is no postal address in the texts (bny, 18 Oct 2026: contact is by e-mail only).
-// Writes <out-dir>/index.html, aydinlatma.html, gizlilik.html, kullanim.html.
+// Writes <out-dir>/aydinlatma.html, gizlilik.html, kullanim.html and, from site-pages.mjs,
+// index.html (landing and support page), net-hesaplama.html (net calculator), sitemap.xml and images.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { SCREENSHOTS, escape, homePage, netPage, sitemap } from './site-pages.mjs';
 
 const require = createRequire(import.meta.url);
 const babel = require('@babel/core');
@@ -38,9 +41,6 @@ function loadTs(file) {
 
 const loadStrings = () => loadTs(path.join(root, 'src', 'strings.ts'));
 
-const escape = (text) =>
-  String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
 const STYLE = `
 :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --text: #111827; --muted: #4b5563; --accent: #3b5bdb; }
 @media (prefers-color-scheme: dark) { :root { --bg: #0f1218; --card: #171b24; --text: #e5e7eb; --muted: #9ca3af; --accent: #91a7ff; } }
@@ -62,7 +62,7 @@ function page({ title, updated, body, nav }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title === 'Etüt' ? 'Etüt' : `${escape(title)} · Etüt`}</title>
+<title>${escape(title)} · Etüt</title>
 <style>${STYLE}</style>
 </head>
 <body>
@@ -70,7 +70,7 @@ function page({ title, updated, body, nav }) {
 <nav>${nav}</nav>
 <article>
 <h1>${escape(title)}</h1>
-${updated ? `<p class="muted">${escape(updated)}</p>` : ''}
+<p class="muted">${escape(updated)}</p>
 ${body}
 </article>
 </main>
@@ -91,10 +91,24 @@ for (const id of LEGAL_DOC_IDS) {
     .join('\n');
   writeFileSync(path.join(outDir, files[id]), page({ title: doc.title, updated: tr.about.updated(LEGAL_UPDATED), body, nav }));
 }
-const index = [
-  `<p>Etüt, sınava hazırlanan öğrenciler için bir çalışma sayacı ve deneme takip uygulamasıdır. Verilerin telefonunda kalır; uygulama internete bağlanmaz, reklam, analitik ve izleme içermez.</p>`,
+// The App Store support address points at index.html, so the contact line must stay on it.
+const footer = [
   `<p>${LEGAL_DOC_IDS.map((id) => `<a href="${files[id]}">${escape(tr.legal[id].title)}</a>`).join(' · ')}</p>`,
   `<p class="muted">${escape(tr.about.controller)}: ${escape(DATA_CONTROLLER.name)} · ${escape(tr.about.contact)}: ${escape(DATA_CONTROLLER.contact)}</p>`,
 ].join('\n');
-writeFileSync(path.join(outDir, 'index.html'), page({ title: 'Etüt', updated: '', body: index, nav }));
-console.log(`legal site: ${LEGAL_DOC_IDS.length + 1} pages in ${outDir}`);
+const domain = (name) => loadTs(path.join(root, 'src', 'domain', `${name}.ts`));
+const palette = loadTs(path.join(root, 'src', 'ui', 'palette.ts'));
+const shots = SCREENSHOTS.map((s) => {
+  const png = readFileSync(path.join(root, 'store', 'web', s.file));
+  // PNG header: width and height are the big-endian numbers at bytes 16 and 20.
+  return { ...s, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+});
+writeFileSync(path.join(outDir, 'index.html'), homePage({ palette, footer, shots, contact: DATA_CONTROLLER.contact }));
+writeFileSync(
+  path.join(outDir, 'net-hesaplama.html'),
+  netPage({ palette, footer, net: domain('net'), netCalc: domain('net-calc'), tr }),
+);
+writeFileSync(path.join(outDir, 'sitemap.xml'), sitemap(['', 'net-hesaplama.html', ...LEGAL_DOC_IDS.map((id) => files[id])]));
+for (const s of SCREENSHOTS) copyFileSync(path.join(root, 'store', 'web', s.file), path.join(outDir, s.file));
+for (const f of ['icon.png', 'favicon.png']) copyFileSync(path.join(root, 'assets', f), path.join(outDir, f));
+console.log(`legal site: ${LEGAL_DOC_IDS.length + 2} pages in ${outDir}`);

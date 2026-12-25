@@ -1,8 +1,9 @@
 name: Legal site (build)
 
-# Builds the public web copy of the in-app legal texts (gizlilik/aydinlatma/kullanim/index) from
-# src/strings.ts with the data controller from the repository secrets, checks that no placeholder
-# or internal review marker is left, and uploads the four HTML files as an artifact. Publishing to
+# Builds the public site: the web copy of the in-app legal texts (gizlilik/aydinlatma/kullanim) from
+# src/strings.ts with the data controller from the repository secrets, the landing page (index) and
+# the net calculator (net-hesaplama). Checks that no placeholder or internal review marker is left
+# and that nothing is loaded from another host, then uploads the site as an artifact. Publishing to
 # bnycftc.github.io/etut/ is a separate, human-approved step (the pages are public content).
 
 on:
@@ -40,18 +41,24 @@ jobs:
       - name: Check for placeholders and internal markers
         run: |
           set -e
-          for f in index aydinlatma gizlilik kullanim; do
-            [ -s "legal-site/$f.html" ] || { echo "::error::legal-site/$f.html missing or empty"; exit 1; }
+          for f in index.html net-hesaplama.html aydinlatma.html gizlilik.html kullanim.html sitemap.xml \
+                   icon.png favicon.png ekran-sayac.png ekran-net.png ekran-plan.png; do
+            [ -s "legal-site/$f" ] || { echo "::error::legal-site/$f missing or empty"; exit 1; }
           done
           # The placeholder shown when the secrets did not reach the generator.
           ! grep -rl 'DOLDURULACAK' legal-site || { echo "::error::placeholder left in the pages"; exit 1; }
           # Internal review markers must never reach the public pages.
           ! grep -rli 'AVUKAT TEY' legal-site || { echo "::error::review marker left in the pages"; exit 1; }
           ! grep -rl 'TODO\|FIXME\|\[DOLDUR' legal-site || { echo "::error::internal marker left in the pages"; exit 1; }
+          # The pages load nothing from another host (links and metadata addresses are fine).
+          ! grep -rnE --include='*.html' '(src=|@import|url\(|<link rel="(stylesheet|preload|preconnect)").{0,3}(https?:)?//' legal-site \
+            || { echo "::error::a page loads something from another host"; exit 1; }
+          # App Store support address: index.html must show the contact.
+          grep -q 'mailto:' legal-site/index.html || { echo "::error::index.html has no contact"; exit 1; }
           # The pages must carry the in-app LEGAL_UPDATED date.
           upd=$(node -e "const s=require('fs').readFileSync('src/strings.ts','utf8');console.log(/LEGAL_UPDATED = '([^']+)'/.exec(s)[1])")
           grep -q "$upd" legal-site/gizlilik.html || { echo "::error::gizlilik.html does not carry LEGAL_UPDATED ($upd)"; exit 1; }
-          echo "ok: 4 pages, updated $upd"
+          echo "ok: 5 pages, updated $upd"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
