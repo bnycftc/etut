@@ -37,7 +37,8 @@ describe('month calendar', () => {
 
   it('shades by fixed hour bands', () => {
     expect(heatLevel(0)).toBe(0);
-    expect(heatLevel(1)).toBe(1);
+    expect(heatLevel(MIN - 1)).toBe(0);
+    expect(heatLevel(MIN)).toBe(1);
     expect(heatLevel(59 * MIN)).toBe(1);
     expect(heatLevel(HOUR)).toBe(2);
     expect(heatLevel(3 * HOUR)).toBe(3);

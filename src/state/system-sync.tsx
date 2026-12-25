@@ -22,6 +22,7 @@ import { router, useNavigationContainerRef } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { isStudyDay } from '../domain/daily-totals';
 import { resolveExamDate } from '../domain/exam-dates';
 import { addDays, type DayKey, dayStartMs, istanbulDayKey, lastDays } from '../domain/istanbul-day';
 import {
@@ -280,7 +281,7 @@ function syncReminders(active: ActiveSession | null, data: SurfaceData | null): 
     now,
     prefs: data.prefs,
     active,
-    studiedToday: data.savedTotal(istanbulDayKey(now)) > 0,
+    studiedToday: isStudyDay(data.savedTotal(istanbulDayKey(now))),
     pendingExams: data.pendingExams,
   });
   return notifications.sync(planned, notificationText);

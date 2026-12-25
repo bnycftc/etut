@@ -19,7 +19,7 @@ const HOUR_MS = 3_600_000;
 export const HEAT_THRESHOLDS_MS = [1 * HOUR_MS, 3 * HOUR_MS, 6 * HOUR_MS] as const;
 
 export function heatLevel(ms: number): HeatLevel {
-  if (ms <= 0) return 0;
+  if (!isStudyDay(ms)) return 0;
   if (ms < HEAT_THRESHOLDS_MS[0]) return 1;
   if (ms < HEAT_THRESHOLDS_MS[1]) return 2;
   if (ms < HEAT_THRESHOLDS_MS[2]) return 3;
