@@ -5,7 +5,15 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { activeSpan, type SessionSpan } from '@/domain/daily-totals';
 import { DAY_MS, dayStartMs } from '@/domain/istanbul-day';
-import { canShareCard, cardHasStudy, type CardPeriod, dailyCard, weeklyCard } from '@/domain/share-card';
+import { lastWeekStart } from '@/domain/last-week';
+import {
+  canShareCard,
+  cardHasStudy,
+  type CardPeriod,
+  dailyCard,
+  lastWeekCard,
+  weeklyCard,
+} from '@/domain/share-card';
 import { weekStartOf } from '@/domain/streak';
 import { isPaused } from '@/domain/timer';
 import { useAppState, useNow, useStored } from '@/state/app-state';
@@ -17,15 +25,18 @@ import { Button, Chip, ChipRow, Label, Screen } from '@/ui/components';
 import { CARD_EXPORT, type CardScheme, studyCardLabel, StudyCardView } from '@/ui/study-card';
 import { space } from '@/ui/theme';
 
-/** Daily / weekly 9:16 study card, shared as a PNG through the system share sheet. */
+/** Daily / weekly / last week's 9:16 study card, shared as a PNG through the system share sheet. */
 export default function ShareCardScreen() {
   const { active, dataVersions, profile } = useAppState();
   const now = useNow(active !== null && !isPaused(active), 30_000);
   const stats = useStudyStats(now);
   const system = useColorScheme();
-  // Opened from Haftalık özet on the weekly card; from anywhere else on today's.
+  // Opened from Haftalık özet on the weekly card, from "Geçen haftan" on last week's; from anywhere
+  // else on today's.
   const params = useLocalSearchParams<{ period?: string }>();
-  const [period, setPeriod] = useState<CardPeriod>(params.period === 'week' ? 'week' : 'day');
+  const [period, setPeriod] = useState<CardPeriod>(
+    params.period === 'week' || params.period === 'lastweek' ? params.period : 'day',
+  );
   const [scheme, setScheme] = useState<CardScheme>(system === 'dark' ? 'dark' : 'light');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,8 +45,9 @@ export default function ShareCardScreen() {
   const cardWidth = Math.min(screenWidth - space.lg * 2, 360);
 
   const weekStart = weekStartOf(stats.today);
+  const previousStart = lastWeekStart(stats.today);
   const stored = useStored(`${weekStart}|${stats.today}|${dataVersions.sessions}`, () =>
-    sessionsOverlapping(dayStartMs(weekStart), dayStartMs(stats.today) + DAY_MS),
+    sessionsOverlapping(dayStartMs(previousStart), dayStartMs(stats.today) + DAY_MS),
   );
   const spans: SessionSpan[] = [...stored];
   if (active !== null) spans.push(activeSpan(active, now));
@@ -43,7 +55,9 @@ export default function ShareCardScreen() {
   const card =
     period === 'day'
       ? dailyCard(spans, stats.today, stats.todayGoal, streak)
-      : weeklyCard(spans, weekStart, stats.goalOf, streak);
+      : period === 'week'
+        ? weeklyCard(spans, weekStart, stats.goalOf, streak)
+        : lastWeekCard(spans, previousStart, stats.goalOf);
   // "0 dk" is nothing to share: the button is off and the screen says why.
   const shareable = cardHasStudy(card);
 
@@ -83,6 +97,12 @@ export default function ShareCardScreen() {
           title={tr.share.week}
           selected={period === 'week'}
           onPress={() => setPeriod('week')}
+        />
+        <Chip
+          testID="share-period-lastweek"
+          title={tr.share.lastWeek}
+          selected={period === 'lastweek'}
+          onPress={() => setPeriod('lastweek')}
         />
       </ChipRow>
       <Label variant="heading">{tr.share.theme}</Label>

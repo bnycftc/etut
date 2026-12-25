@@ -14,6 +14,7 @@ import { startSession } from '../../domain/timer';
 import { loadYoungestDeclaredBirthYear, storeYoungestDeclaredBirthYear } from '../age-guard';
 import { getDb } from '../db';
 import * as kv from '../kv';
+import { loadClosedWeek, storeClosedWeek } from '../last-week-kv';
 import { wipeAllData } from '../wipe';
 
 interface Opened {
@@ -324,6 +325,7 @@ describe('"Tüm verileri sil" (wipeAllData)', () => {
     kv.storeLiveActivityRecord({ sessionId: 's1', startedAt: 1000 });
     kv.storeReplaceUndo({ createdAt: 1, text: 'copy' });
     kv.storeRemindersConfirmed();
+    storeClosedWeek('2026-09-28');
     storeYoungestDeclaredBirthYear(2010);
     getDb().runSync(
       `INSERT INTO sessions (id, subject_id, topic_id, started_at, ended_at, pauses, duration_ms, source, created_at)
@@ -333,9 +335,11 @@ describe('"Tüm verileri sil" (wipeAllData)', () => {
 
   it('clears every key and every table, compacts both files on their own connection', () => {
     fill();
+    expect(loadClosedWeek()).toBe('2026-09-28');
     wipeAllData();
 
     expect([...mainKv().keys()]).toEqual([]);
+    expect(loadClosedWeek()).toBeNull();
     expect(kv.loadProfile()).toBeNull();
     expect(kv.loadActiveSession()).toBeNull();
     expect(kv.loadRemindersConfirmed()).toBe(false);

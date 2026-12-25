@@ -148,6 +148,10 @@ jest.mock('../storage/kv', () => ({
   },
   wipeKeyValueStore: () => {},
 }));
+jest.mock('../storage/last-week-kv', () => ({
+  loadClosedWeek: () => null,
+  storeClosedWeek: () => {},
+}));
 jest.mock('../storage/backup', () => ({
   readBackupData: () => ({
     sessions: memory.sessions,

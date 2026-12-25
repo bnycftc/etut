@@ -50,6 +50,7 @@ import { SavedMark } from '@/ui/finish-moment';
 import { formatDuration, formatStudyTime, topicLabel } from '@/ui/format';
 import { Icon } from '@/ui/icon';
 import { InfoLink, openGuide } from '@/ui/info-link';
+import { LastWeekCard } from '@/ui/last-week-card';
 import { easeNextLayout, useReducedMotion } from '@/ui/motion';
 import { Ring } from '@/ui/ring';
 import { subjectColor, subjectTint } from '@/ui/subject-colors';
@@ -141,7 +142,7 @@ export default function TimerScreen() {
   };
   const pomodoroConfig = useStored(`pomodoro|${app.dataVersions.settings}`, loadPomodoroConfig);
 
-  const { today, todayTotal, todayManual, todayQuestions, comparison, todayGoal, streak, studyDays, recentSubjects } =
+  const { today, todayTotal, todayManual, todayQuestions, comparison, todayGoal, goalOf, streak, studyDays, recentSubjects } =
     useStudyStats(now);
   const large = useLargeText();
   // The summary goes when a session was started anywhere in the app, on a new day, and when its own
@@ -634,6 +635,7 @@ export default function TimerScreen() {
             }}
           />
           {/* Below Başla: above it they pushed the button under the tab bar. */}
+          <LastWeekCard today={today} goalOf={goalOf} />
           <ReviewCard limit={3} />
           <PlanCard blocks={todaysPlan.blocks} onStart={startPlanned} />
         </>
