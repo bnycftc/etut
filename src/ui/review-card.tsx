@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { studyTargetForTopic } from '../domain/exam-analysis';
-import { istanbulDayKey } from '../domain/istanbul-day';
+import { type DayKey, istanbulDayKey } from '../domain/istanbul-day';
 import { subjectOfTopic } from '../domain/report-card';
 import { dueReviews } from '../domain/review-queue';
 import { useAppState, useNow, useStored } from '../state/app-state';
@@ -24,11 +24,17 @@ import { space, usePalette } from './theme';
 /** Topics each press of the button adds. */
 const MORE_STEP = 10;
 
+/** Remounted on a new day and on entering or leaving demo mode: the list starts at `limit` again. */
 export function ReviewCard({ limit = 5 }: { limit?: number }) {
+  const { demo } = useAppState();
+  const today = istanbulDayKey(useNow(false, 30_000));
+  return <DueReviews key={`${today}|${demo}`} limit={limit} today={today} />;
+}
+
+function DueReviews({ limit, today }: { limit: number; today: DayKey }) {
   const { profile, dataVersions } = useAppState();
   const c = usePalette();
   const [extra, setExtra] = useState(0);
-  const today = istanbulDayKey(useNow(false, 30_000));
   const queue = useStored(
     `queue|${dataVersions.topics}|${dataVersions.sessions}|${dataVersions.exams}`,
     () => loadReviewQueue(),

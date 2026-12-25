@@ -6256,6 +6256,38 @@ describe('study plan (0.5.0)', () => {
     expect(screen.queryByTestId('review-queue-all')).toBeNull();
   });
 
+  describe('review card opened with "Daha fazla göster" goes back to its first topics', () => {
+    const rows = () => screen.queryAllByTestId(/^review-queue-(tyt|ayt)/).length;
+    beforeEach(() => {
+      const ids = topicGroupsForSubject('YKS', 'sayisal', 'matematik')
+        .flatMap((g) => g.topics.map((t) => t.id))
+        .filter((id) => id.startsWith('tyt.'))
+        .slice(0, 15);
+      memory.topicStatuses = Object.fromEntries(ids.map((id) => [id, 'review' as const]));
+      memory.topicTimes = Object.fromEntries(ids.map((id) => [id, Date.parse('2026-10-01T09:00:00Z')]));
+      renderRouter(APP_DIR, { initialUrl: '/' });
+      fireEvent.press(screen.getByTestId('review-queue-all'));
+      expect(rows()).toBe(13);
+    });
+
+    it('on a new day', () => {
+      act(() => jest.advanceTimersByTime(61_000));
+      expect(rows()).toBe(13); // the same day: stays open
+      jest.setSystemTime(Date.now() + 24 * 3_600_000);
+      act(() => jest.advanceTimersByTime(61_000));
+      expect(rows()).toBe(3);
+    });
+
+    it('on entering and on leaving demo mode', async () => {
+      act(() => router.push('/ayarlar'));
+      await act(async () => fireEvent.press(screen.getByTestId('settings-demo-enter'))); // opens the timer
+      expect(screen.getAllByTestId('demo-banner').length).toBeGreaterThan(0);
+      expect(rows()).toBeLessThanOrEqual(3);
+      act(() => fireEvent.press(screen.getAllByTestId('demo-exit')[0]));
+      expect(rows()).toBe(3);
+    });
+  });
+
   it.each([1, 3])('review card with %i due topics (up to the limit): all shown, no button', (n) => {
     const ids = ['dalgalar', 'basinc', 'madde-ve-ozellikleri'].slice(0, n).map((t) => `tyt.fizik.${t}`);
     memory.topicStatuses = Object.fromEntries(ids.map((id) => [id, 'review' as const]));
