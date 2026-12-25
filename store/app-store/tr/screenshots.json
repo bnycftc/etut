@@ -12,7 +12,7 @@
       "bg": "brand",
       "screen": "02-net-grafigi.png",
       "title": ["Deneme netlerini", "grafikte izle"],
-      "sub": ["TYT ve AYT ayrı;", "her denemen grafiğe eklenir."]
+      "sub": ["TYT ve AYT ayrı;", "son denemelerin yan yana."]
     },
     {
       "out": "02-yanlis-konular.png",
