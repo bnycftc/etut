@@ -93,5 +93,7 @@ describe('what the card says', () => {
       goalDays: 3,
       streakDays: null,
     });
+    // A goal met on no day is not on the shared picture either.
+    expect(lastWeekCard([...before, ...lastWeek, ...thisWeek], WEEK, () => 6000).goalDays).toBeNull();
   });
 });

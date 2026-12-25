@@ -3925,6 +3925,13 @@ describe('"Geçen haftan" on the timer screen', () => {
     expect(tree.indexOf('"last-week-card"')).toBeGreaterThan(tree.indexOf('"timer-start"'));
   });
 
+  it('a goal that was met on no day: no goal line', () => {
+    memory.dailyGoal = 600;
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('last-week-total')).toBeTruthy();
+    expect(screen.queryByTestId('last-week-goal-days')).toBeNull();
+  });
+
   it('no goal and an empty week before: neither line; not on Wednesday', () => {
     memory.dailyGoal = null;
     memory.sessions = memory.sessions.filter((s) => s.id !== 'before');

@@ -45,7 +45,7 @@ export function LastWeekCard({ today, goalOf }: { today: DayKey; goalOf: GoalOf 
             : tr.lastWeek.less(formatDuration(-week.changeMs))}
         </Label>
       ) : null}
-      {week.goalDays !== null ? (
+      {week.goalDays !== null && week.goalDays > 0 ? (
         <Label variant="muted" testID="last-week-goal-days">
           {tr.weekly.goalDays(week.goalDays)}
         </Label>
