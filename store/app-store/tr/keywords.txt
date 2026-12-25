@@ -1,1 +1,1 @@
-tyt,ayt,kpss,2027,sınav,konu,ders,soru,program,plan,tekrar,yanlış,pomodoro,geri,sayım,hedef
+tyt,ayt,kpss,2027,sınav,konu,ders,soru,program,plan,tekrar,sayaç,pomodoro,geri,sayım,analiz,hedef
