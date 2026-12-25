@@ -10,7 +10,7 @@ import { addDays, type DayKey } from './istanbul-day';
 import type { Profile } from './profile';
 import { goalRatio, type GoalOf } from './streak';
 
-export type CardPeriod = 'day' | 'week';
+export type CardPeriod = 'day' | 'week' | 'lastweek';
 
 /**
  * K-09 / K-16 (docs/hukuk/adr/ADR-001-calisma-karti.md, accepted by bny on 11 Oct 2026): the card
@@ -132,4 +132,9 @@ export function weeklyCard(
     goalDays: week.goalDays,
     streakDays: goalOf === null ? null : streakDays,
   };
+}
+
+/** The finished week before this one. No streak: it is today's, not that week's. */
+export function lastWeekCard(spans: SessionSpan[], weekStart: DayKey, goalOf: GoalOf | null): StudyCard {
+  return { ...weeklyCard(spans, weekStart, goalOf, null), period: 'lastweek' };
 }

@@ -224,6 +224,15 @@ jest.mock('../storage/review-kv', () => ({
   },
 }));
 
+/** The week whose "Geçen haftan" card was closed. */
+const mockClosedWeek = { value: null as string | null };
+jest.mock('../storage/last-week-kv', () => ({
+  loadClosedWeek: () => mockClosedWeek.value,
+  storeClosedWeek: (weekStart: string) => {
+    mockClosedWeek.value = weekStart;
+  },
+}));
+
 jest.mock('../storage/kv', () => ({
   loadReminderPrefs: () => jest.requireActual('../domain/reminders').normalizeReminderPrefs(memory.reminderPrefs),
   storeReminderPrefs: (p: unknown) => {
@@ -635,6 +644,7 @@ function pressAlert(text: string) {
 
 beforeEach(() => {
   mockKvRows.clear();
+  mockClosedWeek.value = null;
   mockSettling.on = false;
   memory.profile = null;
   memory.active = null;
@@ -3873,6 +3883,115 @@ describe('share card', () => {
     renderRouter(APP_DIR, { initialUrl: '/paylas' });
     expect(screen.queryByTestId('share-screen')).toBeNull();
     expect(screen.getByTestId('timer-screen')).toBeTruthy();
+  });
+});
+
+describe('"Geçen haftan" on the timer screen', () => {
+  const studied = (id: string, subjectId: string, startIso: string, minutes: number): CompletedSession => ({
+    id,
+    subjectId,
+    topicId: null,
+    startedAt: Date.parse(startIso),
+    endedAt: Date.parse(startIso) + minutes * 60_000,
+    pauses: [],
+    durationMs: minutes * 60_000,
+    source: 'timer',
+  });
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.parse('2026-10-05T07:00:00Z')); // Monday 10:00 Istanbul
+    memory.profile = ADULT_SAYISAL;
+    memory.dailyGoal = 60;
+    memory.sessions = [
+      studied('before', 'fizik', '2026-09-22T07:00:00Z', 180),
+      studied('w1', 'matematik', '2026-09-29T07:00:00Z', 90),
+      studied('w2', 'fizik', '2026-10-04T07:00:00Z', 30),
+      studied('today', 'kimya', '2026-10-05T05:00:00Z', 20),
+    ];
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('on Monday, below Başla: total, difference, goal days, top subject', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    const card = within(screen.getByTestId('last-week-card'));
+    expect(card.getByText('Geçen haftan')).toBeTruthy();
+    expect(card.getByTestId('last-week-total').props.children).toBe('2 sa');
+    expect(card.getByTestId('last-week-change').props.children).toBe('Önceki haftadan 1 sa az');
+    expect(card.getByTestId('last-week-goal-days').props.children).toBe('Hedefi tutturduğun gün: 1/7');
+    expect(card.getByTestId('last-week-subject').props.children).toBe('En çok çalıştığın ders: Matematik');
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('"last-week-card"')).toBeGreaterThan(tree.indexOf('"timer-start"'));
+  });
+
+  it('no goal and an empty week before: neither line; not on Wednesday', () => {
+    memory.dailyGoal = null;
+    memory.sessions = memory.sessions.filter((s) => s.id !== 'before');
+    const { unmount } = renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('last-week-card')).toBeTruthy();
+    expect(screen.queryByTestId('last-week-change')).toBeNull();
+    expect(screen.queryByTestId('last-week-goal-days')).toBeNull();
+    unmount();
+    jest.setSystemTime(Date.parse('2026-10-07T07:00:00Z'));
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('timer-start')).toBeTruthy();
+    expect(screen.queryByTestId('last-week-card')).toBeNull();
+  });
+
+  it('"Kapat" hides it for that week, also after a restart; the next week has its own', () => {
+    const { unmount } = renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByTestId('last-week-close'));
+    expect(screen.queryByTestId('last-week-card')).toBeNull();
+    expect(mockClosedWeek.value).toBe('2026-09-28');
+    unmount();
+    const again = renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.queryByTestId('last-week-card')).toBeNull();
+    again.unmount();
+    jest.setSystemTime(Date.parse('2026-10-12T07:00:00Z'));
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('last-week-total').props.children).toBe('20 dk');
+  });
+
+  it('not while a session runs', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByTestId('timer-start'));
+    expect(screen.getByTestId('timer-card')).toBeTruthy();
+    expect(screen.queryByTestId('last-week-card')).toBeNull();
+  });
+
+  it('under 15 (solo): the card without the share button', () => {
+    memory.profile = { birthYear: 2014, examType: 'LGS', yksArea: null, soloOnly: true, createdAt: 0 };
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    expect(screen.getByTestId('last-week-card')).toBeTruthy();
+    expect(screen.getByTestId('last-week-close')).toBeTruthy();
+    expect(screen.queryByTestId('last-week-share')).toBeNull();
+  });
+
+  it('not with example data (demo mode), though that has a last week too', async () => {
+    renderRouter(APP_DIR, { initialUrl: '/ayarlar' });
+    await act(async () => fireEvent.press(screen.getByTestId('settings-demo-enter')));
+    act(() => router.push('/'));
+    expect(screen.getAllByTestId('demo-banner').length).toBeGreaterThan(0);
+    const lastWeekFrom = Date.parse('2026-09-27T21:00:00Z');
+    expect(
+      memory.sessions.some((s) => s.startedAt >= lastWeekFrom && s.startedAt < lastWeekFrom + 7 * 86_400_000),
+    ).toBe(true);
+    expect(screen.getByTestId('timer-start')).toBeTruthy();
+    expect(screen.queryByTestId('last-week-card')).toBeNull();
+  });
+
+  it('"Kartı paylaş" opens the card of last week: its total and dates, no streak', () => {
+    renderRouter(APP_DIR, { initialUrl: '/' });
+    fireEvent.press(screen.getByTestId('last-week-share'));
+    expect(screen.getByTestId('share-period-lastweek').props.accessibilityState).toMatchObject({ selected: true });
+    const label = () => screen.getByTestId('share-card-preview').props.accessibilityLabel as string;
+    expect(label()).toContain('Geçen haftaki çalışmam, 28 Eylül 2026 – 4 Ekim 2026, Toplam çalışma, 2 sa,');
+    expect(label()).not.toContain('Seri');
+    expect(screen.getByTestId('share-card-share').props.accessibilityState).toMatchObject({ disabled: false });
+    // This week's card is untouched by the longer read.
+    fireEvent.press(screen.getByTestId('share-period-week'));
+    expect(label()).toContain('Bu haftaki çalışmam, 5 Ekim 2026 – 11 Ekim 2026, Toplam çalışma, 20 dk,');
   });
 });
 

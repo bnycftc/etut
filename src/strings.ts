@@ -676,6 +676,16 @@ export const tr = {
     percent: (p: number) => `%${p}`,
   },
 
+  /** Card on the timer screen on Monday and Tuesday (src/ui/last-week-card.tsx); less time is a plain fact. */
+  lastWeek: {
+    title: 'Geçen haftan',
+    more: (duration: string) => `Önceki haftadan ${duration} fazla`,
+    less: (duration: string) => `Önceki haftadan ${duration} az`,
+    topSubject: (subject: string) => `En çok çalıştığın ders: ${subject}`,
+    close: 'Kapat',
+    closeHint: 'Bu kart gelecek haftaya kadar görünmez.',
+  },
+
   /** Weekly study plan (`domain/study-plan.ts`): the Plan tab and the "Bugünün planı" card. */
   plan: {
     tab: 'Plan',
@@ -1580,6 +1590,7 @@ export const tr = {
     period: 'Dönem',
     day: 'Bugün',
     week: 'Bu hafta',
+    lastWeek: 'Geçen hafta',
     theme: 'Görünüm',
     light: 'Açık',
     dark: 'Koyu',
@@ -1593,6 +1604,7 @@ export const tr = {
     fileName: (day: string) => `etut-calisma-${day}.png`,
     cardDay: 'Bugünkü çalışmam',
     cardWeek: 'Bu haftaki çalışmam',
+    cardLastWeek: 'Geçen haftaki çalışmam',
     total: 'Toplam çalışma',
     subjects: 'Ders dağılımı',
     /** On the card itself (it may be shared): a plain fact, no in-app call to action. */

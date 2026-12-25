@@ -46,8 +46,14 @@ function goalShare(card: StudyCard): number | null {
   return null;
 }
 
+const PERIOD_TITLE = {
+  day: tr.share.cardDay,
+  week: tr.share.cardWeek,
+  lastweek: tr.share.cardLastWeek,
+} as const;
+
 function studyCardText(card: StudyCard) {
-  const period = card.period === 'day' ? tr.share.cardDay : tr.share.cardWeek;
+  const period = PERIOD_TITLE[card.period];
   const range =
     card.period === 'day' ? formatDay(card.from) : tr.weekly.range(formatDay(card.from), formatDay(card.to));
   const stats: string[] = [];
