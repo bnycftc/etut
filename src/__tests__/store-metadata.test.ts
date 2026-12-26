@@ -106,8 +106,8 @@ it('the description names the new features that exist: today’s plan, Plan tab,
   }
 });
 
-it('0.6.0 what’s new names the review card and the rest-day button by their labels in the app', () => {
-  for (const label of ['Bugün tekrar', 'tekrar lazım', 'Dinlen']) expect(whatsNew).toContain(label);
+it('0.6.1 what’s new names the last week card by its label in the app', () => {
+  expect(whatsNew).toContain('Geçen haftan');
 });
 
 it('review notes: a short numbered demo path (1 to 9), no hidden Groups tab, no contact details', () => {

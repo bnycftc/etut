@@ -114,8 +114,8 @@ test('the checks catch price, LGS, ranking and streak-loss words, long and shout
   bad.frames[4].title = ['Doğru ve yanlışı gir, net hazır!'];
   const problems = checkConfig(bad, 'export const GROUPS_ENABLED: boolean = true;');
   const has = (...parts) => problems.some((p) => parts.every((s) => p.includes(s)));
-  assert.ok(has('02-net-grafigi.png title', 'characters'), problems.join('\n'));
-  assert.ok(has('03-yanlis-konular.png sub', 'lgs', 'ücret'), problems.join('\n'));
+  assert.ok(has('02-yanlis-konular.png title', 'characters'), problems.join('\n'));
+  assert.ok(has('03-bugunun-plani.png sub', 'lgs', 'ücret'), problems.join('\n'));
   assert.ok(has('04-kronometre-pomodoro.png title', 'upper case'), problems.join('\n'));
   assert.ok(has('05-net-hesabi.png title', 'px wide'), problems.join('\n'));
   assert.ok(has('07-veriler-sende.png', 'GROUPS_ENABLED'), problems.join('\n'));

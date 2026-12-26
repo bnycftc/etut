@@ -1,1 +1,1 @@
-Yeni: tekrar edeceğin konular sayaç ekranında; konularını hızlıca işaretle. Örnek verilerle gezip tanı. Hesap yok; uygulama internete bağlanmaz, veriler cihazında kalır.
+Yeni: pazartesi, geçen haftanın özeti sayaç ekranında. Örnek verilerle gezip tanı. Hesap yok; uygulama internete bağlanmaz, veriler cihazında kalır.

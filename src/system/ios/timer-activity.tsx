@@ -33,6 +33,9 @@
  * fills by itself as study time reaches the block's minutes (`blockFrom`…`blockTo`), or the share at
  * the update while paused (`blockRatio`). Like the ring it is left out once stale. Without a block
  * (or from an older app version) the layout is as before.
+ *
+ * iOS cuts the banner and the expanded island at 160 pt, top and bottom. The block bar therefore takes
+ * the place of the phase bar (the clock already counts the phase), and the banner is set tighter.
  */
 
 import { Gauge, HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui';
@@ -100,7 +103,11 @@ export const TimerActivity = (props: TimerActivityProps, environment: LiveActivi
     />
   );
 
-  const progress = away || !props.showProgress ? null : !showNext && pauseTime !== undefined ? (
+  const blockKnown =
+    typeof props.blockLine === 'string' && typeof props.blockFrom === 'number' && typeof props.blockTo === 'number';
+  const showBlock = blockKnown && environment.isStale !== true;
+
+  const progress = away || showBlock || !props.showProgress ? null : !showNext && pauseTime !== undefined ? (
     <ProgressView value={props.progress} modifiers={[foregroundStyle(accent)]} />
   ) : (
     <ProgressView timerInterval={{ lower: lower, upper: upper }} countsDown={false} />
@@ -118,10 +125,8 @@ export const TimerActivity = (props: TimerActivityProps, environment: LiveActivi
       <Gauge value={props.goalRatio} modifiers={[gaugeStyle('circularCapacity'), tint(accent)]} />
     );
 
-  const blockKnown =
-    typeof props.blockLine === 'string' && typeof props.blockFrom === 'number' && typeof props.blockTo === 'number';
   const blockBar =
-    !blockKnown || environment.isStale === true ? null : (
+    !showBlock ? null : (
       <VStack alignment="leading" spacing={2}>
         <Text modifiers={[font({ size: 12 }), secondary, lineLimit(1)]}>{props.blockLine ?? ''}</Text>
         {typeof props.blockPausedAt === 'number' ? (
@@ -136,9 +141,14 @@ export const TimerActivity = (props: TimerActivityProps, environment: LiveActivi
       </VStack>
     );
 
+  const clockSize = showBlock && awayKnown ? 34 : 40;
+
   return {
     banner: (
-      <VStack alignment="leading" spacing={6} modifiers={[padding({ all: 16 })]}>
+      <VStack
+        alignment="leading"
+        spacing={showBlock ? 4 : 6}
+        modifiers={[padding({ horizontal: 16, vertical: showBlock ? 12 : 16 })]}>
         <HStack spacing={8}>
           <Image systemName={icon} size={15} color={bannerTint} />
           <Text modifiers={[font({ size: 15, weight: 'semibold' }), lineLimit(1)]}>{props.title}</Text>
@@ -146,15 +156,19 @@ export const TimerActivity = (props: TimerActivityProps, environment: LiveActivi
           {awayKnown ? null : <Text modifiers={[font({ size: 13 }), secondary, lineLimit(1)]}>{status}</Text>}
         </HStack>
         {ring === null ? (
-          clock(40, 0)
+          clock(clockSize, 0)
         ) : (
           <HStack spacing={12}>
-            {clock(40, 0)}
+            {clock(clockSize, 0)}
             <Spacer />
             {ring}
           </HStack>
         )}
-        {awayKnown ? <Text modifiers={[font({ size: 15, weight: 'semibold' }), lineLimit(2)]}>{status}</Text> : null}
+        {awayKnown ? (
+          <Text modifiers={[font({ size: showBlock ? 13 : 15, weight: 'semibold' }), lineLimit(showBlock ? 1 : 2)]}>
+            {status}
+          </Text>
+        ) : null}
         {progress}
         {blockBar}
         {away ? <Text modifiers={[font({ size: 12 }), secondary, lineLimit(1)]}>{props.awayHint}</Text> : null}

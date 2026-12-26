@@ -1,8 +1,4 @@
 Bu sürümde:
 
-- Bugün tekrar: “tekrar lazım” dediğin ve denemede kaçırdığın konular sayaç ekranında sırayla gelir.
-- Konular: “Hızlı işaretle” ile bir konuya ve ondan öncekilere birkaç dokunuşta “Bitti” dersin; geri alabilirsin.
-- Plan: her güne “Dinlen” düğmesi.
-- Denemeler: doğru ve yanlış kutuları arasında otomatik geçiş; en çok net kaybettiğin ders; analizde son işareti geri alma.
-- Çok kaydı olanlarda dokunuşlar daha hızlı; çift dokunuş yanlış düğmeye basmaz.
-- “Tüm verileri sil” ve yedekten geri yükleme yarıda kesilse de bir sonraki açılışta toparlanır.
+- Geçen haftan: pazartesi ve salı günü sayaç ekranında geçen haftanın toplam süresi, önceki haftadan farkı ve en çok çalıştığın ders. İstersen kart olarak paylaşırsın, istemezsen kapatırsın.
+- Kilit ekranı: plandan başlattığın çalışmada sayaç kartının üstü ve altı artık kesilmez.
