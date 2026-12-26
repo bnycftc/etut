@@ -9,3 +9,4 @@ Etüt is a study timer, weekly study plan and mock-exam tracker for students pre
 8. Denemeler tab > "Net hesapla": type correct and wrong counts; the net of each section and the total are calculated.
 9. Ayarlar > "Örnek moddan çık" leaves the sample data and returns to the student's own (empty) data.
 The app is no longer iPhone-only: iPad is supported. The Live Activity is shown on iPhone.
+New in 0.6.1: on Mondays and Tuesdays (Istanbul time) the Sayaç tab shows a "Geçen haftan" (your last week) card when the student has their own study records from last week. It is not shown with the sample data or without such records. On any day the same week can be seen, also with the sample data and a birth year of age 15 or older: Sayaç tab > "Kartı paylaş" > "Geçen hafta".
