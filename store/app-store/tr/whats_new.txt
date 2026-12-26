@@ -1,4 +1,4 @@
 Bu sürümde:
 
 - Geçen haftan: pazartesi ve salı günü sayaç ekranında geçen haftanın toplam süresi, önceki haftadan farkı ve en çok çalıştığın ders. İstersen kart olarak paylaşırsın, istemezsen kapatırsın.
-- Kilit ekranı: plandan başlattığın çalışmada sayaç kartının üstü ve altı artık kesilmez.
+- Kilit ekranı: plandan başlattığın çalışmada sayaç kartının yerleşimi iyileştirildi.
