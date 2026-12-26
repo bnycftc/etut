@@ -101,12 +101,14 @@ tags:
 - takeScreenshot: 01-bugunun-plani
 
 # --- 06 Konular (topic list with the TYT / AYT progress) ---
+# At the end of the page (iPad) the row cannot be centred; Maestro accepts it only after five
+# tries of about 4 s each, so 20 s is too short (run 51875223506).
 - scrollUntilVisible:
     element:
       id: open-topics
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 40000
 - tapOn:
     id: open-topics
     retryTapIfNoChange: true
@@ -293,7 +295,7 @@ tags:
       id: plan-block-start-0
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 40000
 - tapOn:
     id: plan-block-start-0
     retryTapIfNoChange: true
@@ -416,7 +418,7 @@ tags:
       id: settings-demo-exit
     direction: DOWN
     centerElement: true
-    timeout: 20000
+    timeout: 40000
 - tapOn:
     id: settings-demo-exit
 - extendedWaitUntil:
